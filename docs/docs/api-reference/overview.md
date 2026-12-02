@@ -22,7 +22,7 @@ to it. The router registers exactly the 23 API routes of the spec plus
 | REST | `apis/openapi.yaml` (OpenAPI 3.0.3, version 0.1.0) | The pages under *REST* are generated from the spec with `npm run gen-api-docs`; do not edit them by hand. Server in the spec: `/api/storefront` (Kong strips the prefix; the binary answers with or without it). |
 | Events | none | The BFF publishes and consumes nothing: no AsyncAPI document, no event catalogue ([Domain events](/docs/ddd/domain-events)). |
 | MCP | `internal/adapters/inbound/mcp/testdata/tool_registry.golden.json` | `cmd/mcp`, 9 shopper-shaped tools, Streamable HTTP, unauthenticated ([MCP tools](/docs/mcp/tools), [ADR 0008](/docs/adr/0008-mcp-surface)). |
-| A2A | none | No `cmd/a2a`. |
+| A2A | `internal/adapters/inbound/a2a/testdata/agent_card.golden.json` | `cmd/a2a`, one agent card with two skills, JSON-RPC over HTTP, unauthenticated ([A2A agent](/docs/a2a/agent), [ADR 0009](/docs/adr/0009-a2a-agent)). |
 
 ## Endpoints
 

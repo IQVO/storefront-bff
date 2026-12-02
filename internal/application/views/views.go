@@ -299,3 +299,28 @@ type ReorderSuggestion struct {
 	Lines    []ReorderLine `json:"lines"`
 	Messages []Message     `json:"messages"`
 }
+
+// --- products with delivery -------------------------------------------------------------
+
+// ProductWithDelivery is one search hit with the advisory delivery estimate
+// of one unit for the destination. A product whose estimate could not be had
+// still answers, with a message and no delivery.
+type ProductWithDelivery struct {
+	CatalogItemID  string            `json:"catalogItemId"`
+	Title          string            `json:"title"`
+	CategoryID     string            `json:"categoryId,omitempty"`
+	EffectivePrice *Money            `json:"effectivePrice,omitempty"`
+	InStock        bool              `json:"inStock"`
+	Purchasable    bool              `json:"purchasable"`
+	Delivery       *DeliveryEstimate `json:"delivery,omitempty"`
+	Messages       []Message         `json:"messages"`
+}
+
+// ProductsWithDelivery is the answer of the find-products-with-delivery agent
+// skill: the matching products in the catalog's own order, each with its
+// delivery estimate for the coarse destination (a postal prefix).
+type ProductsWithDelivery struct {
+	DestinationPostalPrefix string                `json:"destinationPostalPrefix"`
+	Products                []ProductWithDelivery `json:"products"`
+	Messages                []Message             `json:"messages"`
+}

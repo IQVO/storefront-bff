@@ -138,10 +138,12 @@ answered 409 `idempotency-key-reused` by the upstream.
   service or a payment provider: confirm sends only the PSP token to checkout,
   which owns authorisation.
 - **No call between BFF replicas, no shared cache, no session store.**
-- **No A2A.** The surfaces are the REST edge and the shopper-shaped MCP server
-  (ADR 0008); both are unauthenticated fleet-wide. The MCP server has no tool
-  that places an order, reads a shopper or handles an address: it hands the
-  shopper a `continue_url` into the web storefront.
+- **No outbound A2A, no sibling agent.** The surfaces are the REST edge, the
+  shopper-shaped MCP server (ADR 0008) and the A2A agent (ADR 0009, two skills);
+  all are unauthenticated fleet-wide. The A2A agent only answers delegations and
+  makes no A2A call (`TestNoOutboundA2AClient`). Neither the MCP server nor the
+  agent has a tool or skill that places an order, reads a shopper or handles an
+  address: they hand the shopper a `continue_url` into the web storefront.
 
 ## Infrastructure wiring
 

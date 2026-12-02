@@ -67,6 +67,7 @@ type world struct {
 	cookie string
 	rec    *httptest.ResponseRecorder
 	agent  agentState
+	a2a    a2aState
 }
 
 func newWorld() *world {
@@ -87,6 +88,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	registerEdge(sc, w)
 	registerWave2(sc, w)
 	registerAgent(sc, w)
+	registerA2A(sc, w)
 }
 
 func registerUpstream(sc *godog.ScenarioContext, w *world) {
