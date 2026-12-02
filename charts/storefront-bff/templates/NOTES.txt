@@ -27,3 +27,11 @@ The storefront edge (/api/storefront) composes six upstream services over REST:
 
 Cart/session state rides in the shopper's cookie (COOKIE_SECURE={{ .Values.config.cookieSecure }}).
 No database, no Kafka.
+{{- if .Values.mcp.enabled }}
+
+The MCP server (cmd/mcp, shopper-shaped, Streamable HTTP, no auth) runs as {{ include "storefront-bff.mcpFullname" . }} on port {{ .Values.mcp.service.port }}.
+Hand-off base (STOREFRONT_WEB_URL): {{ .Values.mcp.storefrontWebUrl }}
+{{- if .Values.mcp.route.enabled }}
+Route: {{ .Values.mcp.route.path }} on the Agent Router (not Kong).
+{{- end }}
+{{- end }}

@@ -1,5 +1,6 @@
 # Used by `helm lint` / `ct lint`: every optional value and component set at
-# once (api + HPA + gateway + ingress + every optional config.* value). Dummy
+# once (api + HPA + gateway + ingress + every optional config.* value + the MCP
+# server and its Agent Router route). Dummy
 # upstream hosts; nothing here is ever dialled.
 config:
   cookieSecure: true
@@ -27,3 +28,12 @@ gatewayApi:
   hosts:
     - path: /api/storefront
       pathType: PathPrefix
+mcp:
+  enabled: true
+  storefrontWebUrl: "https://shop.example.invalid"
+  route:
+    enabled: true
+    parentRefs:
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http
