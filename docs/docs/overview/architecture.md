@@ -48,9 +48,13 @@ oversize reply, expired budget) becomes an edge problem.
 | Binary | Role | Port | Probes |
 | --- | --- | --- | --- |
 | `cmd/api` | The storefront edge: REST under `/api/storefront` (prefix optional), composition over six upstream REST services, no workers or consumers. | `PORT`, default `8080` (all interfaces) | `GET /healthz`, `GET /readyz`: both static `200 {"status":"ok"}`; readiness does **not** probe the upstreams |
+| `cmd/mcp` | The shopper-shaped MCP server ([ADR 0008](/docs/adr/0008-mcp-surface)): 8 tools over the same composition use cases, Streamable HTTP, stateless, unauthenticated. No cookie, no state, no purchase tool. Deployed behind `mcp.enabled` (default off). | `MCP_ADDR`, default `:8090` | `GET /healthz`, `GET /readyz`: static `200` |
 
-`cmd/api` is the only directory under `cmd/`: there is no MCP server and no A2A
-server (the REST edge is the whole surface). Every variable is in
+`cmd/api` and `cmd/mcp` are the two directories under `cmd/`; there is no A2A
+server. Both wire the same gateway (`usecases.NewGateway` over the outbound REST
+client): the MCP adapter (`internal/adapters/inbound/mcp`) is additive and never
+imports the REST adapter, and the application and domain layers know no protocol
+SDK. Every variable is in
 [Configuration](/docs/operations/configuration); how it deploys and stops is in
 the [Runbook](/docs/operations/runbook).
 
@@ -128,7 +132,9 @@ tests in all. The ones that define this service:
 | `TestRuntimeBinaryHasNoInMemoryAdapters` | No non-test file under `cmd/**` imports an in-memory adapter. |
 | `TestNoGoFilesAtRepoRoot` | The module root holds no Go file. |
 | `TestNoAuthMiddlewareReintroduced` | No bearer or JWT code in the inbound adapters: REST is unauthenticated fleet-wide. |
-| `TestMCPAdapterDependencyRule`, `TestMCPOptionalToolInputsCarryOmitempty`, Kafka writer, outbox, CloudEvents and DLQ sensors | Fleet-template guards for features this service does not have (MCP, Kafka, outbox, CloudEvents) |
+| `TestMCPAdapterDependencyRule`, `TestMCPOptionalToolInputsCarryOmitempty` | The MCP adapter depends only on the application and domain layers and nothing depends on it; optional tool inputs are published optional. |
+| `TestMCPToolsDeclareAuthority`, `TestMCPSurfaceHasNoShopperAddressCardOrPurchaseField`, `TestMCPAdapterImportsNeitherRESTNorOutbound`, `TestApplicationAndDomainStayFreeOfTheMCPSDK` | ADR 0008: every tool declares L1, L2 or L3; no shopper, address, card field or order-completing tool; the adapter never imports the REST adapter, an outbound adapter or `cmd`. |
+| Kafka writer, outbox, CloudEvents and DLQ sensors | Fleet-template guards for features this service does not have (Kafka, outbox, CloudEvents) |
 
 Each source-scanning sensor has a `...SensorBites` companion proving it can fail.
 Commands and counts are on [Testing](/docs/development/testing).

@@ -19,8 +19,10 @@ edge**. Three words are used strictly:
 - **Absent**: no code on either side.
 
 The BFF speaks **synchronous REST only**. It has no Kafka producer or consumer,
-no database and no MCP or A2A endpoint, so there is no event contract to
-document and no AsyncAPI file.
+no database and no A2A endpoint, so there is no event contract to
+document and no AsyncAPI file. The MCP surface ([ADR 0008](/docs/adr/0008-mcp-surface))
+is another way in to the same six upstreams, not another way out: it calls the
+routes of the closed allowlist and nothing else.
 
 ## Edge map
 
@@ -136,8 +138,10 @@ answered 409 `idempotency-key-reused` by the upstream.
   service or a payment provider: confirm sends only the PSP token to checkout,
   which owns authorisation.
 - **No call between BFF replicas, no shared cache, no session store.**
-- **No MCP and no A2A**: the REST edge is the only surface, and REST is
-  unauthenticated fleet-wide.
+- **No A2A.** The surfaces are the REST edge and the shopper-shaped MCP server
+  (ADR 0008); both are unauthenticated fleet-wide. The MCP server has no tool
+  that places an order, reads a shopper or handles an address: it hands the
+  shopper a `continue_url` into the web storefront.
 
 ## Infrastructure wiring
 

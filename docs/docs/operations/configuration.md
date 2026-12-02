@@ -7,7 +7,7 @@ sidebar_position: 1
 
 # Configuration
 
-`storefront-bff` has **one binary**, `cmd/api`, and it is configured only through
+`storefront-bff` has **two binaries**, `cmd/api` (the REST edge) and `cmd/mcp` (the MCP server, [ADR 0008](/docs/adr/0008-mcp-surface)), and they are configured only through
 environment variables. There is no config file, no flag and no secret-manager
 integration. REST is unauthenticated fleet-wide, so there is no token or key to
 configure; the one cookie the service sets is state, not authentication.
@@ -42,6 +42,20 @@ adapter reads `ENVIRONMENT` itself). Test-only variables do not exist.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | OTLP/gRPC Collector endpoint, bare `host:port` or a full URL (a bare form becomes `http://host:port`; the variable is rewritten in place so the SDK does not log a parse error). Export is non-blocking: an absent Collector drops telemetry and never blocks boot or requests. | `cmd/api/telemetry.go`, `internal/adapters/outbound/telemetry/telemetry.go` (`normalizeEndpoint`) |
 | `SERVICE_VERSION` | `dev` | no | `service.version` resource attribute. The chart sets it to the image tag. | `cmd/api/telemetry.go` |
 | `ENVIRONMENT` | `local` | no | `deployment.environment.name` resource attribute. The chart default is `production`. | `internal/adapters/outbound/telemetry/telemetry.go` (`environment`) |
+
+## `cmd/mcp`
+
+`cmd/mcp` reads the same six upstream URLs and the three budgets as `cmd/api` (same names, same validation, same defaults)
+and `LOG_LEVEL` and the telemetry variables (`OTEL_SERVICE_NAME` defaults to `storefront-bff-mcp`). It reads **no** `PORT`,
+**no** `COOKIE_SECURE` and has no database, broker or auth variable. Its own variables:
+
+| Variable | Default | Required? | Meaning | Source |
+| --- | --- | --- | --- | --- |
+| `MCP_ADDR` | `:8090` | no | Listen address of the MCP server (Streamable HTTP at `/mcp` and `/`, plus `/healthz` and `/readyz`). The Helm chart keeps its port equal to `mcp.service.targetPort`. | `internal/config/mcp.go` (`LoadMCP`) |
+| `STOREFRONT_WEB_URL` | none | **yes** | Absolute `http(s)` URL of the web storefront, without user info, query or fragment: the base of the `continueUrl` that `prepare_checkout` returns. A missing or malformed value is a boot error that names it. | `internal/config/mcp.go`, `composition.ValidWebBase` |
+
+All problems of `config.LoadMCP` are reported together, like `config.Load`. In the chart the component is off by default
+(`mcp.enabled`) and `mcp.storefrontWebUrl` is required when it is on.
 
 `OTEL_RESOURCE_ATTRIBUTES` is honoured by the OpenTelemetry SDK's default
 resource (`resource.Default()`), but the code does not read it.

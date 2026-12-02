@@ -45,6 +45,6 @@ the code disagree, the page is wrong.
 
 :::info Not in this pack
 There is no business-context page: its content is folded into the
-[Introduction](/docs/overview/introduction). There is no MCP, A2A or analytics
-surface to document.
+[Introduction](/docs/overview/introduction). There is no A2A or analytics
+surface to document; the MCP surface is on [MCP tools](/docs/mcp/tools).
 :::

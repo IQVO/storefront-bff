@@ -43,17 +43,21 @@ Page map (paths under `docs/docs/`):
 
 ## Architecture
 
-Hexagonal / ports & adapters, one stateless deployable. Dependencies point
+Hexagonal / ports & adapters, stateless deployables. Dependencies point
 inward only:
 
 ```
 cmd/api/                     the storefront edge: chi server on /api/storefront (prefix stripped), composition root
+cmd/mcp/                     the shopper-shaped MCP server (ADR 0008): Streamable HTTP on :8090, same gateway, off by default in the chart
 internal/
   domain/composition/        pure Go: the upstream allowlist, call budgets, idempotency-key minting,
-                             the sf_state cookie encoding, card-data rejection, error classification
-  application/               ports (OUT interfaces), usecases (one per composed screen/action)
+                             the sf_state cookie encoding, card-data rejection, error classification,
+                             delivery-offer ranking, checkout assessment, the continue_url
+  application/               ports (OUT interfaces), usecases (one per composed screen/action; agent.go for the MCP tools),
+                             views (what an agent may read: no shopper, no address)
   adapters/
     inbound/http/            routes, DTOs, RFC 9457 problem+json errors, the cookie
+    inbound/mcp/             the MCP tools (L1/L2/L3), the golden tool registry
     inbound/requestlog/      the body-free request log
     outbound/rest/           the six upstream REST clients (trace-context propagating)
     outbound/telemetry/      OpenTelemetry wiring
@@ -86,6 +90,21 @@ go run ./cmd/api                # listens on :8080 (PORT), serves /api/storefron
 curl -i http://localhost:8080/healthz   # liveness; /readyz is served alongside
 ```
 
+The MCP server is a second binary over the same six upstreams. It needs one more
+variable, `STOREFRONT_WEB_URL`, the absolute URL of the web storefront that its
+`continue_url` points into (a boot error names it when missing):
+
+```sh
+export STOREFRONT_WEB_URL=http://localhost:8081
+go run ./cmd/mcp                # MCP over Streamable HTTP on :8090 (MCP_ADDR), endpoint /mcp
+```
+
+It offers `search_catalog`, `get_product`, `get_cart`, `get_order_status`,
+`rank_delivery_options`, `create_cart`, `update_cart` and `prepare_checkout`. There is no
+tool that places an order and none that reads a shopper or an address: the agent hands
+the shopper a link and the shopper confirms on the web page
+([ADR 0008](docs/adr/0008-mcp-surface.md)).
+
 ### Configuration
 
 | Env var | Default | Meaning |
@@ -96,7 +115,9 @@ curl -i http://localhost:8080/healthz   # liveness; /readyz is served alongside
 | `SHOPPING_CART_URL` | **required** | shopping-cart base URL (cart commands/reads) |
 | `CHECKOUT_URL` | **required** | checkout base URL (order placement) |
 | `CUSTOMER_ORDERING_URL` | **required** | customer-ordering base URL (order history) |
-| `PORT` | `8080` | Listen address port |
+| `PORT` | `8080` | Listen address port (`cmd/api`) |
+| `MCP_ADDR` | `:8090` | Listen address of `cmd/mcp` |
+| `STOREFRONT_WEB_URL` | **required** by `cmd/mcp` | Absolute URL of the web storefront: the base of the `continue_url` |
 | `COOKIE_SECURE` | `true` | `Secure` flag on the `sf_state` cookie (the chart defaults it to `false` for the plain-HTTP kind cluster) |
 | `BUDGET_QUERY_MS` | `2000` | Time budget for composed queries |
 | `BUDGET_COMMAND_MS` | `5000` | Time budget for composed commands |
