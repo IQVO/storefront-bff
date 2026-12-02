@@ -49,6 +49,7 @@ inward only:
 ```
 cmd/api/                     the storefront edge: chi server on /api/storefront (prefix stripped), composition root
 cmd/mcp/                     the shopper-shaped MCP server (ADR 0008): Streamable HTTP on :8090, same gateway, off by default in the chart
+cmd/a2a/                     the storefront's A2A agent (ADR 0009): JSON-RPC over HTTP on :8093, two skills, same gateway, off by default in the chart
 internal/
   domain/composition/        pure Go: the upstream allowlist, call budgets, idempotency-key minting,
                              the sf_state cookie encoding, card-data rejection, error classification,
@@ -100,10 +101,19 @@ go run ./cmd/mcp                # MCP over Streamable HTTP on :8090 (MCP_ADDR), 
 ```
 
 It offers `search_catalog`, `get_product`, `get_cart`, `get_order_status`,
-`rank_delivery_options`, `create_cart`, `update_cart` and `prepare_checkout`. There is no
-tool that places an order and none that reads a shopper or an address: the agent hands
+`rank_delivery_options`, `suggest_reorder`, `create_cart`, `update_cart` and `prepare_checkout`.
+There is no tool that places an order and none that reads a shopper or an address: the agent hands
 the shopper a link and the shopper confirms on the web page
-([ADR 0008](docs/adr/0008-mcp-surface.md)).
+([ADR 0008](docs/adr/0008-mcp-surface.md), [ADR 0009](docs/adr/0009-a2a-agent.md)).
+
+```sh
+export STOREFRONT_WEB_URL=http://localhost:8081
+export A2A_AGENT_URL=http://localhost:8093/
+go run ./cmd/a2a                # A2A over JSON-RPC on :8093 (A2A_ADDR), card at /.well-known/agent-card.json
+```
+
+The A2A agent has two skills, `find_products_with_delivery` (L1) and `prepare_checkout` (L3), over the same use cases
+([ADR 0009](docs/adr/0009-a2a-agent.md)).
 
 ### Configuration
 
@@ -117,7 +127,9 @@ the shopper a link and the shopper confirms on the web page
 | `CUSTOMER_ORDERING_URL` | **required** | customer-ordering base URL (order history) |
 | `PORT` | `8080` | Listen address port (`cmd/api`) |
 | `MCP_ADDR` | `:8090` | Listen address of `cmd/mcp` |
-| `STOREFRONT_WEB_URL` | **required** by `cmd/mcp` | Absolute URL of the web storefront: the base of the `continue_url` |
+| `A2A_ADDR` | `:8093` | Listen address of `cmd/a2a` |
+| `A2A_AGENT_URL` | **required** by `cmd/a2a` | Absolute URL the Agent Card advertises |
+| `STOREFRONT_WEB_URL` | **required** by `cmd/mcp` and `cmd/a2a` | Absolute URL of the web storefront: the base of the `continue_url` |
 | `COOKIE_SECURE` | `true` | `Secure` flag on the `sf_state` cookie (the chart defaults it to `false` for the plain-HTTP kind cluster) |
 | `BUDGET_QUERY_MS` | `2000` | Time budget for composed queries |
 | `BUDGET_COMMAND_MS` | `5000` | Time budget for composed commands |

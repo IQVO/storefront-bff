@@ -101,6 +101,23 @@ Feature: An agent prepares a checkout and hands off to the shopper
     And the result has "groups.0.trackingNumbers.0" equal to "1Z999"
     And no result ever carried a shopper or an address field
 
+  Scenario: a past order is suggested back as cart lines the agent can send to update_cart
+    Given the upstream answers "GET /orders/ord-1" with status 200 and body {"orderId":"ord-1","shopperId":"shopper-9","status":"DELIVERED","destinationPostalPrefix":"787","shipTo":{"line1":"1 Main St"},"lines":[{"lineNo":1,"catalogItemId":"p1","quantity":2},{"lineNo":2,"catalogItemId":"p9","quantity":1}],"groups":[]}
+    And the upstream answers "GET /products/p9" with status 200 and body {"catalogItemId":"p9","title":"Old Mug","inStock":false,"purchasable":true,"effectivePrice":{"amountMinor":500,"currency":"USD"},"listPrice":{"amountMinor":700,"currency":"USD"}}
+    When the agent calls "suggest_reorder" with {"orderId":"ord-1"}
+    Then the tool succeeds
+    And the result has "lines.0.catalogItemId" equal to "p1"
+    And the result has "lines.0.quantity" equal to "2"
+    And the result has "lines.0.available" equal to "true"
+    And the result has "lines.0.currentPriceChanged" equal to "false"
+    And the result has "lines.1.catalogItemId" equal to "p9"
+    And the result has "lines.1.available" equal to "false"
+    And the result has "lines.1.unavailableReason" equal to "out-of-stock"
+    And the result has "lines.1.currentPriceChanged" equal to "true"
+    And no upstream call reached the checkout service
+    And no upstream call reached the shopping-cart service
+    And no result ever carried a shopper or an address field
+
   Scenario: the agent can never complete the purchase
     Then the server offers no tool named "complete_checkout"
     And the server offers no tool named "confirm_checkout"

@@ -9,7 +9,7 @@ import (
 // .claude/rules/fleet/agent-authority.md.
 //
 // On this surface: L1 reads facts (search_catalog, get_product, get_cart,
-// get_order_status); L2 recommends and changes nothing (rank_delivery_options);
+// get_order_status); L2 recommends and changes nothing (rank_delivery_options, suggest_reorder);
 // L3 changes the shopper's cart and expects the CALLER to hold a human's
 // confirmation first (create_cart, update_cart, prepare_checkout). There is no
 // L4: no tool here places an order, and an ADR of this context would have to

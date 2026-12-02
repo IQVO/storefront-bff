@@ -36,7 +36,8 @@ const instructions = "Shopper-shaped storefront of the retail network. Find prod
 	"(price and, for a postal code, an advisory delivery estimate). Build a cart with create_cart, then update_cart, which REPLACES the " +
 	"whole cart: send every line the cart should hold, the destination postal code and, once a quote exists, the chosen delivery offers. " +
 	"Rank the quoted delivery offers with rank_delivery_options: the order is computed by code (earliest delivery day, then lowest charge), " +
-	"you only explain it to the shopper. Read a cart with get_cart and an order with get_order_status. Finish with prepare_checkout, which " +
+	"you only explain it to the shopper. Read a cart with get_cart and an order with get_order_status. To buy a past order again, suggest_reorder turns it into suggested cart lines (with what is available today); " +
+	"it changes nothing, you send the lines you want to update_cart. Finish with prepare_checkout, which " +
 	"returns a status, messages and a continue_url: give that link to the shopper, who signs in, picks an address and a payment method and " +
 	"confirms on the web storefront. You cannot place an order and there is no tool to read or change a shopper, account, address or payment " +
 	"method. Cart and order ids are arguments; keep them yourself. Every tool that changes state takes an idempotencyKey: use a new random " +

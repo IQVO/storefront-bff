@@ -40,9 +40,10 @@ WORKDIR /app
 # filesystem read-only. Logs go to stdout.
 COPY --from=build --chown=app:app /out/ ./
 USER 1000
-EXPOSE 8080 8090
+EXPOSE 8080 8090 8093
 # cmd/api is the service's main binary (HTTP on :8080). Additional cmd/*
 # binaries are run by the chart with `command: ["/app/<dirname>"]`: cmd/mcp (the
 # shopper-shaped MCP server, MCP_ADDR :8090, docs/adr/0008-mcp-surface.md) runs
-# as /app/mcp.
+# as /app/mcp, and cmd/a2a (the storefront's A2A agent, A2A_ADDR :8093,
+# docs/adr/0009-a2a-agent.md) as /app/a2a.
 ENTRYPOINT ["./api"]

@@ -35,6 +35,7 @@ type fakeShop struct {
 	rankOut    views.DeliveryRanking
 	updateOut  views.CartUpdate
 	prepareOut views.CheckoutPreparation
+	reorderOut views.ReorderSuggestion
 }
 
 func (f *fakeShop) SearchCatalog(_ context.Context, p usecases.SearchParams) (views.SearchResult, error) {
@@ -75,6 +76,11 @@ func (f *fakeShop) ReplaceCart(_ context.Context, a usecases.Actor, id string, s
 func (f *fakeShop) PrepareCheckout(_ context.Context, a usecases.Actor, id, base string) (views.CheckoutPreparation, error) {
 	f.calls, f.actor, f.cartID, f.webBase = append(f.calls, "PrepareCheckout"), a, id, base
 	return f.prepareOut, f.err
+}
+
+func (f *fakeShop) SuggestReorder(_ context.Context, id string) (views.ReorderSuggestion, error) {
+	f.calls, f.orderID = append(f.calls, "SuggestReorder"), id
+	return f.reorderOut, f.err
 }
 
 // connect returns a connected in-memory MCP client over the real server.

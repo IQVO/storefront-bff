@@ -26,10 +26,12 @@ trace propagation; OpenTelemetry traces, one request-duration histogram and
 Go runtime metrics; a Helm chart `charts/storefront-bff` and a Dockerfile.
 
 A second binary, `cmd/mcp`, is a shopper-shaped MCP server over the same use cases
-([ADR 0008](/docs/adr/0008-mcp-surface); [MCP tools](/docs/mcp/tools)).
+([ADR 0008](/docs/adr/0008-mcp-surface); [MCP tools](/docs/mcp/tools)), and a third, `cmd/a2a`,
+is the storefront's A2A agent with two skills ([ADR 0009](/docs/adr/0009-a2a-agent);
+[A2A agent](/docs/a2a/agent)).
 
-Not built, by design: authentication (REST and MCP are unauthenticated fleet-wide),
-an A2A server, any tool that completes a purchase, any Kafka producer or consumer (the `kafka` and `cloudevents`
+Not built, by design: authentication (REST, MCP and A2A are unauthenticated fleet-wide),
+any tool or skill that completes a purchase, any Kafka producer or consumer (the `kafka` and `cloudevents`
 packages are scaffold leftovers `cmd/api` never wires), any persistence.
 :::
 
