@@ -35,3 +35,11 @@ Hand-off base (STOREFRONT_WEB_URL): {{ .Values.mcp.storefrontWebUrl }}
 Route: {{ .Values.mcp.route.path }} on the Agent Router (not Kong).
 {{- end }}
 {{- end }}
+{{- if .Values.a2a.enabled }}
+
+The A2A agent (cmd/a2a, one card, two skills, JSON-RPC over HTTP, no auth) runs as {{ include "storefront-bff.a2aFullname" . }} on port {{ .Values.a2a.service.port }}.
+Hand-off base (STOREFRONT_WEB_URL): {{ .Values.a2a.storefrontWebUrl }}
+{{- if .Values.a2a.route.enabled }}
+Route: {{ .Values.a2a.route.path }} on the Agent Router (not Kong).
+{{- end }}
+{{- end }}

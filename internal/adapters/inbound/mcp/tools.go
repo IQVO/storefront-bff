@@ -24,6 +24,7 @@ type Shop interface {
 	OpenAnonymousCart(ctx context.Context, a usecases.Actor) (views.Cart, error)
 	ReplaceCart(ctx context.Context, a usecases.Actor, cartID string, spec usecases.CartSpec) (views.CartUpdate, error)
 	PrepareCheckout(ctx context.Context, a usecases.Actor, cartID, webBase string) (views.CheckoutPreparation, error)
+	SuggestReorder(ctx context.Context, orderID string) (views.ReorderSuggestion, error)
 }
 
 // Deps is everything the MCP tools need, injected by the composition root.
@@ -61,6 +62,10 @@ type orderInput struct {
 	CheckoutID string `json:"checkoutId,omitempty" jsonschema:"optional checkout id that placed the order; when it did, the binding totals are included"`
 }
 
+type reorderInput struct {
+	OrderID string `json:"orderId" jsonschema:"the id of the past order to suggest cart lines from, e.g. ord-5001"`
+}
+
 type createCartInput struct {
 	IdempotencyKey string `json:"idempotencyKey" jsonschema:"a new random value (1 to 128 visible ASCII characters) for this one intended cart; reuse it only to retry the same call"`
 }
@@ -90,15 +95,19 @@ type prepareInput struct {
 
 // --- registry -----------------------------------------------------------------
 
-// registerTools adds the eight tools. The annotation literals are inlined per
+// registerTools adds the nine tools. The annotation literals are inlined per
 // tool so a reader and the fleet's static authority sensor can see each one:
 // read tools are read-only, idempotent and closed-world; write tools declare
 // L3 and are not read-only. TestToolSurface pins the set and fails the build on
 // any tool that could complete a purchase or touch a shopper or address.
 func (d Deps) registerTools(server *mcp.Server) {
+	d.registerReadTools(server)
+	d.registerWriteTools(server)
+}
+
+// registerReadTools adds the L1 and L2 tools: they change nothing.
+func (d Deps) registerReadTools(server *mcp.Server) {
 	closedWorld := false
-	notDestructive := false
-	destructive := true
 
 	addTool(server, &mcp.Tool{
 		Name: "search_catalog",
@@ -141,6 +150,25 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closedWorld},
 		Meta:        authorityMeta(authorityL2),
 	}, d.rankDeliveryOptions)
+
+	addTool(server, &mcp.Tool{
+		Name: "suggest_reorder",
+		Description: "Suggest cart lines from a past order, for a shopper who wants it again. Reads the order and, for every distinct item, the product as it is today, and returns " +
+			"suggested lines in the order's own order: catalogItemId and quantity (what update_cart takes), whether the item is available now (exists, purchasable, in stock; otherwise " +
+			"unavailableReason), and currentPriceChanged (true when the effective price is not the list price; the order records no unit price, so compare effectivePrice with what the shopper paid). " +
+			"Quantities of an item that appears on several order lines are summed and capped at 99; at most 50 items. Computed by code, deterministic. " +
+			"It creates and updates NO cart: send the lines you want to update_cart, which replaces the whole cart. No shopper or address is read or returned. Read-only.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closedWorld},
+		Meta:        authorityMeta(authorityL2),
+	}, d.suggestReorder)
+
+}
+
+// registerWriteTools adds the L3 tools: they change the cart and take an idempotencyKey.
+func (d Deps) registerWriteTools(server *mcp.Server) {
+	closedWorld := false
+	notDestructive := false
+	destructive := true
 
 	addTool(server, &mcp.Tool{
 		Name: "create_cart",
@@ -213,6 +241,10 @@ func (d Deps) getOrderStatus(ctx context.Context, in orderInput) (views.Order, e
 
 func (d Deps) rankDeliveryOptions(ctx context.Context, in cartIDInput) (views.DeliveryRanking, error) {
 	return d.Shop.RankDelivery(ctx, in.CartID)
+}
+
+func (d Deps) suggestReorder(ctx context.Context, in reorderInput) (views.ReorderSuggestion, error) {
+	return d.Shop.SuggestReorder(ctx, in.OrderID)
 }
 
 func (d Deps) createCart(ctx context.Context, in createCartInput) (views.Cart, error) {

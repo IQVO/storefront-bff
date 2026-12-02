@@ -1449,6 +1449,145 @@
   },
   {
     "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Suggest cart lines from a past order, for a shopper who wants it again. Reads the order and, for every distinct item, the product as it is today, and returns suggested lines in the order's own order: catalogItemId and quantity (what update_cart takes), whether the item is available now (exists, purchasable, in stock; otherwise unavailableReason), and currentPriceChanged (true when the effective price is not the list price; the order records no unit price, so compare effectivePrice with what the shopper paid). Quantities of an item that appears on several order lines are summed and capped at 99; at most 50 items. Computed by code, deterministic. It creates and updates NO cart: send the lines you want to update_cart, which replaces the whole cart. No shopper or address is read or returned. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "orderId": {
+          "description": "the id of the past order to suggest cart lines from, e.g. ord-5001",
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId"
+      ],
+      "type": "object"
+    },
+    "name": "suggest_reorder",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "catalogItemId": {
+                "type": "string"
+              },
+              "currentPriceChanged": {
+                "type": "boolean"
+              },
+              "effectivePrice": {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amountMinor",
+                  "currency"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "listPrice": {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amountMinor",
+                  "currency"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "quantity": {
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              },
+              "unavailableReason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "catalogItemId",
+              "quantity",
+              "available",
+              "currentPriceChanged"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "orderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId",
+        "lines",
+        "messages"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
       "com.warehouse/authority": "L3"
     },
     "annotations": {

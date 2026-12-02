@@ -64,7 +64,7 @@ func registerAgentHandOff(sc *godog.ScenarioContext, w *world) {
 }
 
 func registerAgentUpstream(sc *godog.ScenarioContext, w *world) {
-	sc.Step(`^no upstream call reached the (checkout|customer-ordering) service$`, func(svc string) error {
+	sc.Step(`^no upstream call reached the (checkout|customer-ordering|shopping-cart) service$`, func(svc string) error {
 		for _, c := range w.up.calls {
 			if string(c.Service) == svc {
 				return fmt.Errorf("an agent call reached %s: %s %s", svc, c.Method, c.Path)
@@ -233,5 +233,5 @@ func (w *world) noToolNamed(name string) error {
 			return fmt.Errorf("the server offers %s", name)
 		}
 	}
-	return expect(len(tools.Tools) == 8, "the server offers %d tools, want the 8 of ADR 0008", len(tools.Tools))
+	return expect(len(tools.Tools) == 9, "the server offers %d tools, want the 9 of ADR 0008 and 0009", len(tools.Tools))
 }

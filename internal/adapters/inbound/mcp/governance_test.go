@@ -27,6 +27,7 @@ var wantTools = map[string]string{
 	"get_cart":              "L1",
 	"get_order_status":      "L1",
 	"rank_delivery_options": "L2",
+	"suggest_reorder":       "L2",
 	"create_cart":           "L3",
 	"update_cart":           "L3",
 	"prepare_checkout":      "L3",
@@ -34,7 +35,7 @@ var wantTools = map[string]string{
 
 // maxTools is the tool budget. Raising it is a deliberate, reviewed act (an
 // ADR 0008 amendment); TestToolSurface still pins the exact curated set.
-const maxTools = 8
+const maxTools = 9
 
 const authorityKey = "com.warehouse/authority"
 
@@ -157,7 +158,7 @@ func TestWriteToolsRequireAnIdempotencyKey(t *testing.T) {
 // Cart and checkout ids are explicit arguments: the sf_state cookie is a
 // browser concern and no tool reads state from the connection.
 func TestStateIsAnExplicitArgument(t *testing.T) {
-	needs := map[string]string{"get_cart": "cartId", "rank_delivery_options": "cartId", "update_cart": "cartId", "prepare_checkout": "cartId", "get_order_status": "orderId"}
+	needs := map[string]string{"get_cart": "cartId", "rank_delivery_options": "cartId", "update_cart": "cartId", "prepare_checkout": "cartId", "get_order_status": "orderId", "suggest_reorder": "orderId"}
 	for _, tool := range listTools(t) {
 		want, ok := needs[tool.Name]
 		if !ok {

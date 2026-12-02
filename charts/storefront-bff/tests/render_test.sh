@@ -3,8 +3,9 @@
 # mandatory boot config with no silent default, no *_MODE is ever rendered, the
 # pod is hardened and has room to shut down, and the env cmd/api reads
 # (internal/config/config.go) is the env the chart renders. The MCP server
-# (cmd/mcp, ADR 0008) is a second, default-off component with its own env
-# contract, a Service that selects only it and a route on the Agent Router.
+# (cmd/mcp, ADR 0008) and the A2A agent (cmd/a2a, ADR 0009) are further,
+# default-off components, each with its own env contract, a Service that selects only
+# it and a route on the Agent Router.
 # Run: bash charts/storefront-bff/tests/render_test.sh   (needs helm)
 set -euo pipefail
 
@@ -77,6 +78,17 @@ mcp_binary_env() {
     grep -ohE '"[A-Z][A-Z0-9_]*_(URL|MS)"' "$repo_dir"/internal/config/config.go | tr -d '"'
   } | sort -u
 }
+# The env cmd/a2a reads: its own getenv literals, the upper-case literals of
+# internal/config/a2a.go (A2A_ADDR, A2A_AGENT_URL, STOREFRONT_WEB_URL: two of them are
+# read through a helper, so the scan takes every all-caps literal of that file) and the
+# shared upstream URLs and budgets of config.go.
+a2a_binary_env() {
+  {
+    grep -ohE '(Getenv|getenv)\("[A-Z][A-Z0-9_]*"' "$repo_dir"/cmd/a2a/*.go --exclude='*_test.go' | sed -E 's/.*\("//; s/"$//'
+    grep -ohE '"[A-Z][A-Z0-9_]*"' "$repo_dir"/internal/config/a2a.go | tr -d '"'
+    grep -ohE '"[A-Z][A-Z0-9_]*_(URL|MS)"' "$repo_dir"/internal/config/config.go | tr -d '"'
+  } | sort -u
+}
 # Word splitting is safe: the names are [A-Z0-9_] only (bash 3.2 has no mapfile).
 # shellcheck disable=SC2207
 api_vars=($(binary_env))
@@ -144,8 +156,8 @@ fi
 if grep -q 'kind: Secret' <<<"$render_all"; then fail "this service has no database: no Secret may render"; fi
 if grep -qE 'KAFKA_BROKERS|DATABASE_URL' <<<"$render_all"; then fail "this service reads no KAFKA_BROKERS / DATABASE_URL"; fi
 
-# Only the api component exists: one Deployment, one Service, no MCP or frontend.
-for stray in mcp frontend projector reports analytics; do
+# By default only the api component exists: one Deployment, one Service, no MCP, A2A or frontend.
+for stray in mcp a2a frontend projector reports analytics; do
   if grep -qE "app.kubernetes.io/component: .*$stray" <<<"$render_all"; then fail "the chart must not render a $stray component"; fi
 done
 [[ "$(grep -c '^kind: Deployment' <<<"$render_all")" == 1 ]] || fail "exactly one Deployment (the api) must render"
@@ -202,9 +214,10 @@ expect_refusal "a zero budget" "config.budgetCommandMs" "${base[@]}" --set confi
 together="$(helm template "$release" "$chart_dir" -f "$chart_dir/ci/all-components-values.yaml")"
 grep -q 'app.kubernetes.io/component: api$' <<<"$together" || fail "the full render lacks the api component"
 grep -q 'app.kubernetes.io/component: mcp$' <<<"$together" || fail "the full render lacks the mcp component"
-[[ "$(grep -c '^kind: Deployment' <<<"$together")" == 2 ]] || fail "the full render must carry exactly the api and the mcp Deployment"
-[[ "$(grep -c '^kind: Service$' <<<"$together")" == 2 ]] || fail "the full render must carry exactly the api and the mcp Service"
-[[ "$(grep -c '^kind: HTTPRoute' <<<"$together")" == 2 ]] || fail "the full render must carry exactly the api and the mcp HTTPRoute"
+grep -q 'app.kubernetes.io/component: a2a$' <<<"$together" || fail "the full render lacks the a2a component"
+[[ "$(grep -c '^kind: Deployment' <<<"$together")" == 3 ]] || fail "the full render must carry exactly the api, the mcp and the a2a Deployment"
+[[ "$(grep -c '^kind: Service$' <<<"$together")" == 3 ]] || fail "the full render must carry exactly the api, the mcp and the a2a Service"
+[[ "$(grep -c '^kind: HTTPRoute' <<<"$together")" == 3 ]] || fail "the full render must carry exactly the api, the mcp and the a2a HTTPRoute"
 
 # --- the MCP component (cmd/mcp, ADR 0008) --------------------------------------------
 mcp_on=(--set mcp.enabled=true --set mcp.storefrontWebUrl=https://shop.example.invalid)
@@ -263,5 +276,68 @@ expect_refusal "a chart-owned variable through mcp.extraEnv" "MCP_ADDR" "${base[
 expect_refusal "a *_MODE through mcp.extraEnv" "_MODE" "${base[@]}" "${mcp_on[@]}" --set 'mcp.extraEnv[0].name=AUTH_MODE' --set 'mcp.extraEnv[0].value=off'
 # A disabled mcp component needs none of it.
 helm template "$release" "$chart_dir" "${base[@]}" --set mcp.enabled=false >/dev/null || fail "a release without the mcp component must render without STOREFRONT_WEB_URL"
+
+# --- the A2A component (cmd/a2a, ADR 0009) ---------------------------------------------
+a2a_on=(--set a2a.enabled=true --set a2a.storefrontWebUrl=https://shop.example.invalid)
+a2a_everything=("${a2a_on[@]}" --set a2a.route.enabled=true --set a2a.route.parentRefs[0].name=agent-router
+  --set a2a.route.parentRefs[0].namespace=envoy-gateway-system --set config.budgetQueryMs=3000
+  --set config.budgetCommandMs=6000 --set config.budgetConfirmMs=20000 --set config.logLevel=debug)
+a2a_deployment="$(helm template "$release" "$chart_dir" "${base[@]}" "${a2a_everything[@]}" --show-only templates/a2a-deployment.yaml)"
+a2a_service="$(helm template "$release" "$chart_dir" "${base[@]}" "${a2a_on[@]}" --show-only templates/a2a-service.yaml)"
+a2a_route="$(helm template "$release" "$chart_dir" "${base[@]}" "${a2a_everything[@]}" --show-only templates/a2a-route.yaml)"
+
+grep -q 'command: \["/app/a2a"\]' <<<"$a2a_deployment" || fail "the a2a Deployment must start /app/a2a"
+grep -q 'app.kubernetes.io/component: a2a$' <<<"$a2a_deployment" || fail "the a2a Deployment must carry component=a2a"
+if grep -q 'envFrom:' <<<"$a2a_deployment"; then fail "the a2a Deployment must not mount the api ConfigMap (no PORT, no COOKIE_SECURE)"; fi
+# Every variable cmd/a2a reads is rendered, and every rendered one is read.
+# shellcheck disable=SC2207
+a2a_vars=($(a2a_binary_env))
+(( ${#a2a_vars[@]} >= 10 )) || fail "found only ${#a2a_vars[@]} env names in cmd/a2a + internal/config; the scan is looking in the wrong place"
+for var in "${a2a_vars[@]}" A2A_ADDR A2A_AGENT_URL STOREFRONT_WEB_URL; do
+  grep -q "name: $var\$" <<<"$a2a_deployment" || fail "the a2a Deployment does not render $var, which cmd/a2a reads"
+done
+a2a_known=" ${a2a_vars[*]} OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT "
+while read -r key; do
+  [[ "$a2a_known" == *" $key "* ]] || fail "the a2a Deployment renders $key, which cmd/a2a does not read"
+done < <(awk '/^          env:/ {e=1; next} /^          livenessProbe:/ {e=0} e && /^            - name:/ {print $3}' <<<"$a2a_deployment")
+[[ "$(env_value "$a2a_deployment" A2A_ADDR)" == ":8093" ]] || fail "A2A_ADDR must default to :8093"
+[[ "$(env_value "$a2a_deployment" A2A_AGENT_URL)" == "http://storefront-bff-a2a.default.svc.cluster.local:8093/" ]] \
+  || fail "A2A_AGENT_URL must default to the release's in-cluster Service DNS"
+[[ "$(env_value "$a2a_deployment" STOREFRONT_WEB_URL)" == "https://shop.example.invalid" ]] || fail "STOREFRONT_WEB_URL is not rendered from a2a.storefrontWebUrl"
+[[ "$(env_value "$a2a_deployment" SHOPPING_CART_URL)" == "http://shopping-cart.example.invalid" ]] || fail "the a2a Deployment must compose the same upstreams as the api"
+[[ "$(env_value "$a2a_deployment" BUDGET_COMMAND_MS)" == "6000" ]] || fail "the budgets must reach the a2a Deployment"
+[[ "$(env_value "$a2a_deployment" OTEL_SERVICE_NAME)" == "storefront-bff-a2a" ]] || fail "the a2a telemetry service name must be <otel.serviceName>-a2a"
+if grep -qE 'name: (PORT|COOKIE_SECURE|DATABASE_URL|MIGRATIONS_DATABASE_URL|KAFKA_BROKERS|MCP_ADDR)$' <<<"$a2a_deployment"; then fail "the a2a Deployment must carry no cookie, port, database, broker or mcp variable"; fi
+if grep -qE 'name: [A-Z0-9_]*_A2A_URL$' <<<"$a2a_deployment"; then fail "the a2a Deployment must name no peer agent: it calls no sibling agent"; fi
+for want in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'path: /healthz' 'path: /readyz' 'containerPort: 8093'; do
+  grep -q -- "$want" <<<"$a2a_deployment" || fail "the a2a Deployment lacks '$want'"
+done
+grep -q 'component: a2a$' <<<"$a2a_service" || fail "the a2a Service must select component=a2a"
+grep -q 'port: 8093' <<<"$a2a_service" || fail "the a2a Service must serve 8093"
+
+# The route is on the Agent Router, not Kong: no konghq.com annotation of any kind, the
+# agent-router parentRef, the prefix rewritten to /, no request timeout.
+if grep -q 'konghq.com' <<<"$a2a_route"; then fail "the a2a route must carry no konghq.com annotation (it is served by the Agent Router)"; fi
+grep -q 'name: agent-router' <<<"$a2a_route" || fail "the a2a route must attach to the agent-router Gateway"
+grep -q 'namespace: envoy-gateway-system' <<<"$a2a_route" || fail "the a2a route must attach in envoy-gateway-system"
+if grep -qE 'name: (warehouse-gateway|kong)$' <<<"$a2a_route"; then fail "the a2a route must never attach to the Kong Gateway"; fi
+grep -q 'replacePrefixMatch: /$' <<<"$a2a_route" || fail "the a2a route must rewrite its prefix to /"
+grep -q 'request: "0s"' <<<"$a2a_route" || fail "the a2a route must not cut long calls (timeouts.request 0s)"
+grep -q 'value: /api/a2a/storefront-bff' <<<"$a2a_route" || fail "the a2a route path must be /api/a2a/storefront-bff"
+# An overridden agent URL reaches the card.
+[[ "$(env_value "$(helm template "$release" "$chart_dir" "${base[@]}" "${a2a_on[@]}" --set a2a.agentUrl=https://agents.example.invalid/api/a2a/storefront-bff --show-only templates/a2a-deployment.yaml)" A2A_AGENT_URL)" == "https://agents.example.invalid/api/a2a/storefront-bff" ]] \
+  || fail "a2a.agentUrl must override the advertised agent URL"
+
+# Refusals of the A2A component.
+expect_refusal "a2a enabled without STOREFRONT_WEB_URL" "a2a.storefrontWebUrl" "${base[@]}" --set a2a.enabled=true
+expect_refusal "a relative a2a STOREFRONT_WEB_URL" "a2a.storefrontWebUrl" "${base[@]}" --set a2a.enabled=true --set a2a.storefrontWebUrl=/store
+expect_refusal "an a2a STOREFRONT_WEB_URL with user info" "a2a.storefrontWebUrl" "${base[@]}" --set a2a.enabled=true --set a2a.storefrontWebUrl=https://u:***@shop.example
+expect_refusal "a relative a2a agent URL" "a2a.agentUrl" "${base[@]}" "${a2a_on[@]}" --set a2a.agentUrl=/a2a
+expect_refusal "an a2a listen address off the container port" "a2a.httpAddr" "${base[@]}" "${a2a_on[@]}" --set a2a.httpAddr=:9999
+expect_refusal "an a2a route with no Agent Router parentRef" "agent-router" "${base[@]}" "${a2a_on[@]}" --set a2a.route.enabled=true
+expect_refusal "a chart-owned variable through a2a.extraEnv" "A2A_AGENT_URL" "${base[@]}" "${a2a_on[@]}" --set 'a2a.extraEnv[0].name=A2A_AGENT_URL' --set 'a2a.extraEnv[0].value=x'
+expect_refusal "a *_MODE through a2a.extraEnv" "_MODE" "${base[@]}" "${a2a_on[@]}" --set 'a2a.extraEnv[0].name=AUTH_MODE' --set 'a2a.extraEnv[0].value=off'
+# A disabled a2a component needs none of it.
+helm template "$release" "$chart_dir" "${base[@]}" --set a2a.enabled=false >/dev/null || fail "a release without the a2a component must render without STOREFRONT_WEB_URL"
 
 echo "PASS: storefront-bff chart render assertions"
