@@ -2,7 +2,9 @@
 # Chart render assertions for storefront-bff: the six upstream base URLs are
 # mandatory boot config with no silent default, no *_MODE is ever rendered, the
 # pod is hardened and has room to shut down, and the env cmd/api reads
-# (internal/config/config.go) is the env the chart renders.
+# (internal/config/config.go) is the env the chart renders. The MCP server
+# (cmd/mcp, ADR 0008) is a second, default-off component with its own env
+# contract, a Service that selects only it and a route on the Agent Router.
 # Run: bash charts/storefront-bff/tests/render_test.sh   (needs helm)
 set -euo pipefail
 
@@ -63,7 +65,15 @@ grep -q 'COOKIE_SECURE: "false"' <<<"$configmap" || fail "COOKIE_SECURE must def
 # the chart renders it.
 binary_env() {
   {
-    grep -ohE '(Getenv|getenv)\("[A-Z][A-Z0-9_]*"' "$repo_dir"/cmd/api/*.go "$repo_dir"/internal/config/*.go --exclude='*_test.go' | sed -E 's/.*\("//; s/"$//'
+    grep -ohE '(Getenv|getenv)\("[A-Z][A-Z0-9_]*"' "$repo_dir"/cmd/api/*.go "$repo_dir"/internal/config/config.go --exclude='*_test.go' | sed -E 's/.*\("//; s/"$//'
+    grep -ohE '"[A-Z][A-Z0-9_]*_(URL|MS)"' "$repo_dir"/internal/config/config.go | tr -d '"'
+  } | sort -u
+}
+# The env cmd/mcp reads: its own getenv literals, internal/config/mcp.go's, and
+# the shared upstream URLs and budgets of config.go.
+mcp_binary_env() {
+  {
+    grep -ohE '(Getenv|getenv)\("[A-Z][A-Z0-9_]*"' "$repo_dir"/cmd/mcp/*.go "$repo_dir"/internal/config/mcp.go --exclude='*_test.go' | sed -E 's/.*\("//; s/"$//'
     grep -ohE '"[A-Z][A-Z0-9_]*_(URL|MS)"' "$repo_dir"/internal/config/config.go | tr -d '"'
   } | sort -u
 }
@@ -187,10 +197,71 @@ expect_refusal "a non-numeric budget" "config.budgetQueryMs" "${base[@]}" --set 
 expect_refusal "a zero budget" "config.budgetCommandMs" "${base[@]}" --set config.budgetCommandMs=0
 
 # The full render (ct lint's all-components values file) carries every optional
-# template together, still exactly one Deployment and one Service.
+# template together: the api and the MCP component, each with its own Deployment
+# and Service, and the two routes.
 together="$(helm template "$release" "$chart_dir" -f "$chart_dir/ci/all-components-values.yaml")"
 grep -q 'app.kubernetes.io/component: api$' <<<"$together" || fail "the full render lacks the api component"
-[[ "$(grep -c '^kind: Deployment' <<<"$together")" == 1 ]] || fail "the full render must carry exactly the api Deployment"
-[[ "$(grep -c '^kind: Service$' <<<"$together")" == 1 ]] || fail "the full render must carry exactly the api Service"
+grep -q 'app.kubernetes.io/component: mcp$' <<<"$together" || fail "the full render lacks the mcp component"
+[[ "$(grep -c '^kind: Deployment' <<<"$together")" == 2 ]] || fail "the full render must carry exactly the api and the mcp Deployment"
+[[ "$(grep -c '^kind: Service$' <<<"$together")" == 2 ]] || fail "the full render must carry exactly the api and the mcp Service"
+[[ "$(grep -c '^kind: HTTPRoute' <<<"$together")" == 2 ]] || fail "the full render must carry exactly the api and the mcp HTTPRoute"
+
+# --- the MCP component (cmd/mcp, ADR 0008) --------------------------------------------
+mcp_on=(--set mcp.enabled=true --set mcp.storefrontWebUrl=https://shop.example.invalid)
+mcp_everything=("${mcp_on[@]}" --set mcp.route.enabled=true --set mcp.route.parentRefs[0].name=agent-router
+  --set mcp.route.parentRefs[0].namespace=envoy-gateway-system --set config.budgetQueryMs=3000
+  --set config.budgetCommandMs=6000 --set config.budgetConfirmMs=20000 --set config.logLevel=debug)
+mcp_deployment="$(helm template "$release" "$chart_dir" "${base[@]}" "${mcp_everything[@]}" --show-only templates/mcp-deployment.yaml)"
+mcp_service="$(helm template "$release" "$chart_dir" "${base[@]}" "${mcp_on[@]}" --show-only templates/mcp-service.yaml)"
+mcp_route="$(helm template "$release" "$chart_dir" "${base[@]}" "${mcp_everything[@]}" --show-only templates/mcp-route.yaml)"
+
+grep -q 'command: \["/app/mcp"\]' <<<"$mcp_deployment" || fail "the mcp Deployment must start /app/mcp"
+grep -q 'app.kubernetes.io/component: mcp$' <<<"$mcp_deployment" || fail "the mcp Deployment must carry component=mcp"
+if grep -q 'envFrom:' <<<"$mcp_deployment"; then fail "the mcp Deployment must not mount the api ConfigMap (no PORT, no COOKIE_SECURE)"; fi
+# Every variable cmd/mcp reads is rendered, and every rendered one is read.
+# shellcheck disable=SC2207
+mcp_vars=($(mcp_binary_env))
+(( ${#mcp_vars[@]} >= 10 )) || fail "found only ${#mcp_vars[@]} env names in cmd/mcp + internal/config; the scan is looking in the wrong place"
+for var in "${mcp_vars[@]}" MCP_ADDR STOREFRONT_WEB_URL; do
+  grep -q "name: $var\$" <<<"$mcp_deployment" || fail "the mcp Deployment does not render $var, which cmd/mcp reads"
+done
+mcp_known=" ${mcp_vars[*]} OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT "
+while read -r key; do
+  [[ "$mcp_known" == *" $key "* ]] || fail "the mcp Deployment renders $key, which cmd/mcp does not read"
+done < <(awk '/^          env:/ {e=1; next} /^          livenessProbe:/ {e=0} e && /^            - name:/ {print $3}' <<<"$mcp_deployment")
+[[ "$(env_value "$mcp_deployment" MCP_ADDR)" == ":8090" ]] || fail "MCP_ADDR must default to :8090"
+[[ "$(env_value "$mcp_deployment" STOREFRONT_WEB_URL)" == "https://shop.example.invalid" ]] || fail "STOREFRONT_WEB_URL is not rendered from mcp.storefrontWebUrl"
+[[ "$(env_value "$mcp_deployment" SHOPPING_CART_URL)" == "http://shopping-cart.example.invalid" ]] || fail "the mcp Deployment must compose the same upstreams as the api"
+[[ "$(env_value "$mcp_deployment" BUDGET_COMMAND_MS)" == "6000" ]] || fail "the budgets must reach the mcp Deployment"
+[[ "$(env_value "$mcp_deployment" OTEL_SERVICE_NAME)" == "storefront-bff-mcp" ]] || fail "the mcp telemetry service name must be <otel.serviceName>-mcp"
+if grep -qE 'name: (PORT|COOKIE_SECURE|DATABASE_URL|KAFKA_BROKERS)$' <<<"$mcp_deployment"; then fail "the mcp Deployment must carry no cookie, port, database or broker variable"; fi
+for want in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'path: /healthz' 'path: /readyz' 'containerPort: 8090'; do
+  grep -q -- "$want" <<<"$mcp_deployment" || fail "the mcp Deployment lacks '$want'"
+done
+grep -q 'component: mcp$' <<<"$mcp_service" || fail "the mcp Service must select component=mcp"
+grep -q 'port: 8090' <<<"$mcp_service" || fail "the mcp Service must serve 8090"
+
+# The route is on the Agent Router, not Kong: no konghq.com annotation of any
+# kind, the agent-router parentRef, the prefix rewritten to /mcp, no request timeout.
+if grep -q 'konghq.com' <<<"$mcp_route"; then fail "the mcp route must carry no konghq.com annotation (it is served by the Agent Router)"; fi
+grep -q 'name: agent-router' <<<"$mcp_route" || fail "the mcp route must attach to the agent-router Gateway"
+grep -q 'namespace: envoy-gateway-system' <<<"$mcp_route" || fail "the mcp route must attach in envoy-gateway-system"
+if grep -qE 'name: (warehouse-gateway|kong)$' <<<"$mcp_route"; then fail "the mcp route must never attach to the Kong Gateway"; fi
+grep -q 'replacePrefixMatch: /mcp' <<<"$mcp_route" || fail "the mcp route must rewrite its prefix to /mcp"
+grep -q 'request: "0s"' <<<"$mcp_route" || fail "the mcp route must not cut streamed responses (timeouts.request 0s)"
+grep -q 'value: /api/mcp/storefront-bff' <<<"$mcp_route" || fail "the mcp route path must be /api/mcp/storefront-bff"
+# The api Service keeps selecting the api pods only when the mcp component is on.
+[[ "$(grep -c 'component: api$' <<<"$(helm template "$release" "$chart_dir" "${base[@]}" "${mcp_on[@]}" --show-only templates/service.yaml)")" -ge 1 ]] || fail "the api Service must still select component=api"
+
+# Refusals of the MCP component.
+expect_refusal "mcp enabled without STOREFRONT_WEB_URL" "mcp.storefrontWebUrl" "${base[@]}" --set mcp.enabled=true
+expect_refusal "a relative STOREFRONT_WEB_URL" "mcp.storefrontWebUrl" "${base[@]}" --set mcp.enabled=true --set mcp.storefrontWebUrl=/store
+expect_refusal "a STOREFRONT_WEB_URL with user info" "mcp.storefrontWebUrl" "${base[@]}" --set mcp.enabled=true --set mcp.storefrontWebUrl=https://u:p@shop.example
+expect_refusal "an mcp listen address off the container port" "mcp.httpAddr" "${base[@]}" "${mcp_on[@]}" --set mcp.httpAddr=:9999
+expect_refusal "an mcp route with no Agent Router parentRef" "agent-router" "${base[@]}" "${mcp_on[@]}" --set mcp.route.enabled=true
+expect_refusal "a chart-owned variable through mcp.extraEnv" "MCP_ADDR" "${base[@]}" "${mcp_on[@]}" --set 'mcp.extraEnv[0].name=MCP_ADDR' --set 'mcp.extraEnv[0].value=:1'
+expect_refusal "a *_MODE through mcp.extraEnv" "_MODE" "${base[@]}" "${mcp_on[@]}" --set 'mcp.extraEnv[0].name=AUTH_MODE' --set 'mcp.extraEnv[0].value=off'
+# A disabled mcp component needs none of it.
+helm template "$release" "$chart_dir" "${base[@]}" --set mcp.enabled=false >/dev/null || fail "a release without the mcp component must render without STOREFRONT_WEB_URL"
 
 echo "PASS: storefront-bff chart render assertions"

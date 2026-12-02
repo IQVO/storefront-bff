@@ -25,8 +25,11 @@ the `sf_state` cookie and the body-free request log; an outbound HTTP client wit
 trace propagation; OpenTelemetry traces, one request-duration histogram and
 Go runtime metrics; a Helm chart `charts/storefront-bff` and a Dockerfile.
 
-Not built, by design: authentication (REST is unauthenticated fleet-wide), an MCP
-or A2A server, any Kafka producer or consumer (the `kafka` and `cloudevents`
+A second binary, `cmd/mcp`, is a shopper-shaped MCP server over the same use cases
+([ADR 0008](/docs/adr/0008-mcp-surface); [MCP tools](/docs/mcp/tools)).
+
+Not built, by design: authentication (REST and MCP are unauthenticated fleet-wide),
+an A2A server, any tool that completes a purchase, any Kafka producer or consumer (the `kafka` and `cloudevents`
 packages are scaffold leftovers `cmd/api` never wires), any persistence.
 :::
 
