@@ -31,8 +31,15 @@ The 167 top-level `Test` functions come from `grep '^func Test'` on this commit
 (7 of them carry the `integration` build tag); many are table-driven, so the
 case count is higher. Run `go test ./... -v` to see the cases.
 
-`internal/adapters/outbound/kafka`, `internal/adapters/kafka/cloudevents` and the
-MCP sensors in `internal/architecture` come from the fleet service template. The
+`internal/adapters/outbound/kafka` and `internal/adapters/kafka/cloudevents` come
+from the fleet service template. The MCP surface has its own tests: the in-memory
+client suites and the pinned tool registry
+(`internal/adapters/inbound/mcp/testdata/tool_registry.golden.json`, refresh with
+`go test ./internal/adapters/inbound/mcp -run TestToolRegistryGolden -update`),
+the use-case tests of `usecases/agent.go`, the BDD scenarios of
+`features/agent_checkout.feature` (the agent builds a cart, prepares the checkout
+and receives the `continue_url`, against a scripted shopping-cart service) and
+the `mcp_surface_fitness_test.go` sensors in `internal/architecture`. The
 BFF publishes and consumes nothing, so `cmd/api` wires none of the Kafka code
 (see [Architecture](/docs/overview/architecture)); the tests are kept because the
 template's fitness sensors expect them.

@@ -1,8 +1,10 @@
-# Default values for storefront-bff. One component: the api Deployment
-# (cmd/api: the storefront edge /api/storefront, a stateless backend-for-frontend
-# whose cart/session state rides in the shopper's cookie). The chart refuses to
-# render without the mandatory values below (named in the failure): the six
-# config.*Url base URLs of the sibling services it composes.
+# Default values for storefront-bff. The api Deployment (cmd/api: the storefront
+# edge /api/storefront, a stateless backend-for-frontend whose cart/session state
+# rides in the shopper's cookie) and, OFF by default, the mcp Deployment (cmd/mcp,
+# the shopper-shaped MCP server, docs/adr/0008-mcp-surface.md). The chart refuses
+# to render without the mandatory values below (named in the failure): the six
+# config.*Url base URLs of the sibling services it composes, and
+# mcp.storefrontWebUrl when mcp.enabled.
 
 replicaCount: 1
 
@@ -123,6 +125,49 @@ config:
   # LOG_LEVEL of the api: debug | info | warn | error. Unset = the binary's
   # own default (info).
   # logLevel: "info"
+
+# The MCP server (docs/adr/0008-mcp-surface.md): cmd/mcp, the same image started
+# with /app/mcp. It composes the same six upstreams through the same use cases as
+# the api and speaks MCP over Streamable HTTP (stateless) on mcp.httpAddr. It has
+# no database, no Kafka and no cookie: cart and order ids are tool arguments.
+# Unauthenticated by fleet rule. OFF by default; warehouse-infra turns it on.
+mcp:
+  enabled: false
+  replicaCount: 1
+  httpAddr: ":8090"                  # MCP_ADDR (the port must equal service.targetPort)
+  # STOREFRONT_WEB_URL: the absolute http(s) URL of the web storefront (the base
+  # of the continue_url that prepare_checkout returns to the agent). REQUIRED
+  # when mcp.enabled; the chart names it in the failure. No default.
+  storefrontWebUrl: ""
+  service:
+    type: ClusterIP
+    port: 8090
+    targetPort: 8090
+  # Exposure through the AGENT ROUTER (Envoy Gateway), never Kong: /api/mcp/storefront-bff
+  # -> Service :8090 with the prefix rewritten to /mcp. The parentRefs come from the
+  # platform anchor (warehouse-infra helm-values/_platform.yaml: mcp.route.parentRefs ->
+  # agent-router in envoy-gateway-system); there is no fallback to gatewayApi.parentRefs.
+  # No konghq.com annotation is rendered on this route.
+  route:
+    enabled: false
+    path: "/api/mcp/storefront-bff"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
+    parentRefs:
+      - name: ""
+        namespace: ""
+        sectionName: "http"
+  # Extra env vars of the mcp container as a raw list (same refusals as extraEnv).
+  extraEnv: []
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
 
 # Observability (the fleet standard): OTLP traces and metrics from the api.
 # SERVICE_VERSION is the image tag (appVersion when empty); ENVIRONMENT comes

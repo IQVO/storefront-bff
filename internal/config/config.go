@@ -33,31 +33,10 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Addr:         ":" + valueOr(getenv("PORT"), "8080"),
-		Upstreams:    map[composition.Service]string{},
-		Budgets:      composition.DefaultBudgets(),
 		CookieSecure: true,
 	}
 	var problems []string
-	for _, s := range composition.Services() {
-		name := UpstreamEnv[s]
-		if v := strings.TrimSpace(getenv(name)); v != "" {
-			cfg.Upstreams[s] = v
-		} else {
-			problems = append(problems, name+" is required")
-		}
-	}
-	for name, dst := range map[string]*time.Duration{
-		"BUDGET_QUERY_MS": &cfg.Budgets.Query, "BUDGET_COMMAND_MS": &cfg.Budgets.Command, "BUDGET_CONFIRM_MS": &cfg.Budgets.Confirm,
-	} {
-		if v := getenv(name); v != "" {
-			ms, err := strconv.Atoi(v)
-			if err != nil || ms <= 0 {
-				problems = append(problems, name+" must be a positive number of milliseconds")
-				continue
-			}
-			*dst = time.Duration(ms) * time.Millisecond
-		}
-	}
+	cfg.Upstreams, cfg.Budgets, problems = loadShared(getenv)
 	if v := getenv("COOKIE_SECURE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -69,6 +48,36 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid configuration: %s", strings.Join(problems, "; "))
 	}
 	return cfg, nil
+}
+
+// loadShared reads what the REST edge and the MCP server share: the six
+// upstream base URLs (every missing one is a problem) and the three time
+// budgets.
+func loadShared(getenv func(string) string) (map[composition.Service]string, composition.Budgets, []string) {
+	upstreams := map[composition.Service]string{}
+	budgets := composition.DefaultBudgets()
+	var problems []string
+	for _, s := range composition.Services() {
+		name := UpstreamEnv[s]
+		if v := strings.TrimSpace(getenv(name)); v != "" {
+			upstreams[s] = v
+		} else {
+			problems = append(problems, name+" is required")
+		}
+	}
+	for name, dst := range map[string]*time.Duration{
+		"BUDGET_QUERY_MS": &budgets.Query, "BUDGET_COMMAND_MS": &budgets.Command, "BUDGET_CONFIRM_MS": &budgets.Confirm,
+	} {
+		if v := getenv(name); v != "" {
+			ms, err := strconv.Atoi(v)
+			if err != nil || ms <= 0 {
+				problems = append(problems, name+" must be a positive number of milliseconds")
+				continue
+			}
+			*dst = time.Duration(ms) * time.Millisecond
+		}
+	}
+	return upstreams, budgets, problems
 }
 
 func valueOr(v, def string) string {

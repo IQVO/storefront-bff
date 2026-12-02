@@ -177,6 +177,51 @@ Deployment (always rendered) includes it, so a mis-set release fails
 {{- include "storefront-bff.requireBudgets" . -}}
 {{- include "storefront-bff.requireGracePeriod" . -}}
 {{- include "storefront-bff.requireHttpPort" . -}}
+{{- include "storefront-bff.requireMcp" . -}}
+{{- end -}}
+
+{{/*
+Name of the MCP component's Deployment, Service and route.
+*/}}
+{{- define "storefront-bff.mcpFullname" -}}
+{{- printf "%s-mcp" (include "storefront-bff.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+The MCP server (cmd/mcp, docs/adr/0008-mcp-surface.md) is OFF by default. When
+on, the chart refuses to render without what the binary refuses to boot
+without: STOREFRONT_WEB_URL, an absolute http(s) URL (the base of the
+continue_url prepare_checkout returns). The listen address must match the
+container and Service ports, the route needs the Agent Router parentRef the
+platform supplies (never a fallback to the Kong gatewayApi.parentRefs), and
+mcp.extraEnv may not set what the chart renders or a *_MODE variable.
+*/}}
+{{- define "storefront-bff.requireMcp" -}}
+{{- if .Values.mcp.enabled -}}
+{{- if not (regexMatch "^https?://[^/?#@ ]+(/[^?# ]*)?$" (toString .Values.mcp.storefrontWebUrl)) -}}
+{{- fail "storefront-bff requires mcp.storefrontWebUrl (STOREFRONT_WEB_URL) when mcp.enabled: an absolute http(s) URL of the web storefront, without user info, query or fragment; cmd/mcp refuses to boot without it." -}}
+{{- end -}}
+{{- if not (hasSuffix (printf ":%v" .Values.mcp.service.targetPort) (toString .Values.mcp.httpAddr)) -}}
+{{- fail (printf "mcp.httpAddr is %q but mcp.service.targetPort is %v: the container port, the probes and the Service must agree." .Values.mcp.httpAddr .Values.mcp.service.targetPort) -}}
+{{- end -}}
+{{- $owned := list "MCP_ADDR" "STOREFRONT_WEB_URL" "PRODUCT_DISCOVERY_URL" "DELIVERY_PROMISE_URL" "SHOPPING_CART_URL" "CHECKOUT_URL" "CUSTOMER_ORDERING_URL" "PRICING_URL" "BUDGET_QUERY_MS" "BUDGET_COMMAND_MS" "BUDGET_CONFIRM_MS" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT" "LOG_LEVEL" -}}
+{{- range .Values.mcp.extraEnv -}}
+{{- $name := toString .name -}}
+{{- if hasSuffix "_MODE" $name -}}
+{{- fail (printf "mcp.extraEnv sets %s: *_MODE variables do not exist here." $name) -}}
+{{- end -}}
+{{- if has $name $owned -}}
+{{- fail (printf "mcp.extraEnv sets %s, which the chart renders from its own values: use that value instead." $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.mcp.route.enabled -}}
+{{- range .Values.mcp.route.parentRefs -}}
+{{- if not .name -}}
+{{- fail "mcp.route.enabled needs mcp.route.parentRefs naming the Agent Router Gateway (agent-router in envoy-gateway-system, supplied by warehouse-infra helm-values/_platform.yaml): MCP routes never attach to the Kong Gateway and never fall back to gatewayApi.parentRefs." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

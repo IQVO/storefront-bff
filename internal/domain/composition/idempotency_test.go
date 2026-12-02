@@ -56,3 +56,19 @@ func TestValidClientKey(t *testing.T) {
 		}
 	}
 }
+
+func TestValidClientKeyCoversTheWholeVisibleRange(t *testing.T) {
+	for _, ok := range []string{"!", "~", "a~b!c"} {
+		if !ValidClientKey(ok) {
+			t.Errorf("%q rejected", ok)
+		}
+	}
+	for _, bad := range []string{" ", "a b", "\x7f", "é", "a\tb"} {
+		if ValidClientKey(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if !ValidClientKey(strings.Repeat("k", MaxClientKeyLen)) || ValidClientKey(strings.Repeat("k", MaxClientKeyLen+1)) {
+		t.Error("the length bound is not 128")
+	}
+}
