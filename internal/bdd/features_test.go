@@ -39,6 +39,9 @@ type scriptedUpstream struct {
 	replies map[string]composition.Reply
 	err     error
 	calls   []composition.Call
+	// cart, when set, answers every shopping-cart call with a stateful
+	// simulation of the cart service (cartsim_test.go) instead of a script.
+	cart *cartSim
 }
 
 func (s *scriptedUpstream) Do(_ context.Context, c composition.Call) (composition.Reply, error) {
@@ -47,6 +50,9 @@ func (s *scriptedUpstream) Do(_ context.Context, c composition.Call) (compositio
 	s.calls = append(s.calls, c)
 	if s.err != nil {
 		return composition.Reply{}, s.err
+	}
+	if s.cart != nil && c.Service == composition.ShoppingCart {
+		return s.cart.do(c), nil
 	}
 	if r, ok := s.replies[c.Method+" "+c.Path]; ok {
 		return r, nil
@@ -60,6 +66,8 @@ type world struct {
 	edge   http.Handler
 	cookie string
 	rec    *httptest.ResponseRecorder
+	agent  agentState
+	a2a    a2aState
 }
 
 func newWorld() *world {
@@ -79,6 +87,8 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	registerPage(sc, w)
 	registerEdge(sc, w)
 	registerWave2(sc, w)
+	registerAgent(sc, w)
+	registerA2A(sc, w)
 }
 
 func registerUpstream(sc *godog.ScenarioContext, w *world) {

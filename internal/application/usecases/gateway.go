@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"time"
 
 	"github.com/IQVO/storefront-bff/internal/application/ports"
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
@@ -47,11 +48,12 @@ type Outcome struct {
 type Gateway struct {
 	up      ports.Upstream
 	budgets composition.Budgets
+	now     func() time.Time
 }
 
 // NewGateway builds the use cases over an upstream port.
 func NewGateway(up ports.Upstream, budgets composition.Budgets) *Gateway {
-	return &Gateway{up: up, budgets: budgets}
+	return &Gateway{up: up, budgets: budgets, now: time.Now}
 }
 
 // begin applies the route's time budget to the whole composition.

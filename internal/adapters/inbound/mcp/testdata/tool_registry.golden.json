@@ -1,0 +1,1906 @@
+[
+  {
+    "_meta": {
+      "com.warehouse/authority": "L3"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create an empty cart that no shopper owns and return it (with its cartId). Changes state; the caller must hold the shopper's go-ahead. Requires an idempotencyKey: retrying with the same key returns the same cart.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotencyKey": {
+          "description": "a new random value (1 to 128 visible ASCII characters) for this one intended cart; reuse it only to retry the same call",
+          "type": "string"
+        }
+      },
+      "required": [
+        "idempotencyKey"
+      ],
+      "type": "object"
+    },
+    "name": "create_cart",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cartId": {
+          "type": "string"
+        },
+        "deliveryGroups": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "groupNo": {
+                "type": "integer"
+              },
+              "lineNos": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "offers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "capacityBand": {
+                      "type": "string"
+                    },
+                    "deliverByEarliest": {
+                      "type": "string"
+                    },
+                    "deliverByLatest": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "offerId": {
+                      "type": "string"
+                    },
+                    "tier": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "offerId",
+                    "tier",
+                    "deliverByEarliest",
+                    "deliverByLatest",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "groupNo",
+              "lineNos",
+              "offers"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "destinationPostalPrefix": {
+          "type": "string"
+        },
+        "estimate": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "type": "string"
+            },
+            "deliveryMinor": {
+              "type": "integer"
+            },
+            "estimateComplete": {
+              "type": "boolean"
+            },
+            "itemsMinor": {
+              "type": "integer"
+            },
+            "taxMinor": {
+              "type": "integer"
+            },
+            "totalMinor": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "currency",
+            "itemsMinor",
+            "deliveryMinor",
+            "taxMinor",
+            "totalMinor",
+            "estimateComplete"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogItemId": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "catalogItemId",
+              "quantity"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "quotedAt": {
+          "type": "string"
+        },
+        "readiness": {
+          "additionalProperties": false,
+          "properties": {
+            "allGroupsSelected": {
+              "type": "boolean"
+            },
+            "noOfferExpired": {
+              "type": "boolean"
+            },
+            "ready": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ready",
+            "allGroupsSelected",
+            "noOfferExpired"
+          ],
+          "type": "object"
+        },
+        "selections": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "groupNo": {
+                "type": "integer"
+              },
+              "offerId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "groupNo",
+              "offerId"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "state": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cartId",
+        "state",
+        "lines",
+        "selections",
+        "deliveryGroups",
+        "readiness",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read a cart by id: state, lines, the coarse destination (a postal prefix), the delivery quote with its offers, the chosen offers, the labelled non-binding estimate and whether the cart is ready for checkout. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cartId": {
+          "description": "the cart id returned by create_cart, e.g. cart-7701",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cartId"
+      ],
+      "type": "object"
+    },
+    "name": "get_cart",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cartId": {
+          "type": "string"
+        },
+        "deliveryGroups": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "groupNo": {
+                "type": "integer"
+              },
+              "lineNos": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "offers": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "capacityBand": {
+                      "type": "string"
+                    },
+                    "deliverByEarliest": {
+                      "type": "string"
+                    },
+                    "deliverByLatest": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "offerId": {
+                      "type": "string"
+                    },
+                    "tier": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "offerId",
+                    "tier",
+                    "deliverByEarliest",
+                    "deliverByLatest",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "groupNo",
+              "lineNos",
+              "offers"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "destinationPostalPrefix": {
+          "type": "string"
+        },
+        "estimate": {
+          "additionalProperties": false,
+          "properties": {
+            "currency": {
+              "type": "string"
+            },
+            "deliveryMinor": {
+              "type": "integer"
+            },
+            "estimateComplete": {
+              "type": "boolean"
+            },
+            "itemsMinor": {
+              "type": "integer"
+            },
+            "taxMinor": {
+              "type": "integer"
+            },
+            "totalMinor": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "currency",
+            "itemsMinor",
+            "deliveryMinor",
+            "taxMinor",
+            "totalMinor",
+            "estimateComplete"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogItemId": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "catalogItemId",
+              "quantity"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "quotedAt": {
+          "type": "string"
+        },
+        "readiness": {
+          "additionalProperties": false,
+          "properties": {
+            "allGroupsSelected": {
+              "type": "boolean"
+            },
+            "noOfferExpired": {
+              "type": "boolean"
+            },
+            "ready": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ready",
+            "allGroupsSelected",
+            "noOfferExpired"
+          ],
+          "type": "object"
+        },
+        "selections": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "groupNo": {
+                "type": "integer"
+              },
+              "offerId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "groupNo",
+              "offerId"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "state": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cartId",
+        "state",
+        "lines",
+        "selections",
+        "deliveryGroups",
+        "readiness",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read the status of an order by id: state, lines, each shipment group with its promised delivery window and tracking numbers, and, when checkoutId names the checkout that placed it, the binding total. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "checkoutId": {
+          "description": "optional checkout id that placed the order; when it did, the binding totals are included",
+          "type": "string"
+        },
+        "orderId": {
+          "description": "the order id the shopper was given, e.g. ord-5001",
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId"
+      ],
+      "type": "object"
+    },
+    "name": "get_order_status",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "destinationPostalPrefix": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "atRiskReason": {
+                "type": "string"
+              },
+              "deliverByEarliest": {
+                "type": "string"
+              },
+              "deliverByLatest": {
+                "type": "string"
+              },
+              "groupNo": {
+                "type": "integer"
+              },
+              "lineNos": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "promiseVerdict": {
+                "type": "string"
+              },
+              "shipBy": {
+                "type": "string"
+              },
+              "shippedAt": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "trackingNumbers": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "groupNo",
+              "status",
+              "lineNos",
+              "trackingNumbers"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogItemId": {
+                "type": "string"
+              },
+              "lineNo": {
+                "type": "integer"
+              },
+              "quantity": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "lineNo",
+              "catalogItemId",
+              "quantity"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "placedAt": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "totals": {
+          "additionalProperties": false,
+          "properties": {
+            "checkoutId": {
+              "type": "string"
+            },
+            "currency": {
+              "type": "string"
+            },
+            "totalMinor": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checkoutId",
+            "currency",
+            "totalMinor"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        }
+      },
+      "required": [
+        "orderId",
+        "status",
+        "lines",
+        "groups"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read one product: title, description, bullets, effective and list price (minor units), stock and purchasable flags. With a postalCode it also returns an advisory delivery estimate for one unit (options per tier with their window, and why a tier has none); an estimate is not an offer and promises nothing. If the estimate cannot be had the product still answers, with a message. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "postalCode": {
+          "description": "optional postal or ZIP code of the delivery destination; only its first three letters or digits are used. Omitted means no delivery estimate",
+          "type": "string"
+        },
+        "productId": {
+          "description": "the catalog item id of the product, e.g. sku-9001",
+          "type": "string"
+        }
+      },
+      "required": [
+        "productId"
+      ],
+      "type": "object"
+    },
+    "name": "get_product",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {
+          "additionalProperties": false,
+          "properties": {
+            "computedAt": {
+              "type": "string"
+            },
+            "constraints": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "tier": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "destinationPostalPrefix": {
+              "type": "string"
+            },
+            "options": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "basis": {
+                    "type": "string"
+                  },
+                  "capacityBand": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "orderByAt": {
+                    "type": "string"
+                  },
+                  "tier": {
+                    "type": "string"
+                  },
+                  "timeZone": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tier",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "destinationPostalPrefix",
+            "options",
+            "constraints"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "product": {
+          "additionalProperties": false,
+          "properties": {
+            "bullets": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "catalogItemId": {
+              "type": "string"
+            },
+            "categoryId": {
+              "type": "string"
+            },
+            "categoryPath": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "effectivePrice": {
+              "additionalProperties": false,
+              "properties": {
+                "amountMinor": {
+                  "type": "integer"
+                },
+                "currency": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amountMinor",
+                "currency"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "fragile": {
+              "type": "boolean"
+            },
+            "hazmat": {
+              "type": "boolean"
+            },
+            "inStock": {
+              "type": "boolean"
+            },
+            "listPrice": {
+              "additionalProperties": false,
+              "properties": {
+                "amountMinor": {
+                  "type": "integer"
+                },
+                "currency": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amountMinor",
+                "currency"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "purchasable": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "catalogItemId",
+            "title",
+            "bullets",
+            "categoryPath",
+            "inStock",
+            "purchasable",
+            "hazmat",
+            "fragile"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "product",
+        "messages"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L3"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Prepare a cart for the shopper to review and pay for on the web storefront. Requests a fresh delivery quote when the cart has none or one expired, then returns a status (requires_escalation = ready, the shopper continues on the web; incomplete = see the messages for what to fix with update_cart; not_open), the messages, and a continueUrl to give to the shopper. It does NOT place an order and nothing here can: the shopper signs in, chooses an address and a payment method and confirms on the web page. Changes state; requires an idempotencyKey.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cartId": {
+          "description": "the cart id to prepare for the shopper",
+          "type": "string"
+        },
+        "idempotencyKey": {
+          "description": "a new random value (1 to 128 visible ASCII characters) for this one intended preparation; reuse it only to retry the same call",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cartId",
+        "idempotencyKey"
+      ],
+      "type": "object"
+    },
+    "name": "prepare_checkout",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cart": {
+          "additionalProperties": false,
+          "properties": {
+            "cartId": {
+              "type": "string"
+            },
+            "deliveryGroups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "groupNo": {
+                    "type": "integer"
+                  },
+                  "lineNos": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "offers": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "capacityBand": {
+                          "type": "string"
+                        },
+                        "deliverByEarliest": {
+                          "type": "string"
+                        },
+                        "deliverByLatest": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "offerId": {
+                          "type": "string"
+                        },
+                        "tier": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "offerId",
+                        "tier",
+                        "deliverByEarliest",
+                        "deliverByLatest",
+                        "expiresAt"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "groupNo",
+                  "lineNos",
+                  "offers"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "destinationPostalPrefix": {
+              "type": "string"
+            },
+            "estimate": {
+              "additionalProperties": false,
+              "properties": {
+                "currency": {
+                  "type": "string"
+                },
+                "deliveryMinor": {
+                  "type": "integer"
+                },
+                "estimateComplete": {
+                  "type": "boolean"
+                },
+                "itemsMinor": {
+                  "type": "integer"
+                },
+                "taxMinor": {
+                  "type": "integer"
+                },
+                "totalMinor": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "currency",
+                "itemsMinor",
+                "deliveryMinor",
+                "taxMinor",
+                "totalMinor",
+                "estimateComplete"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "lines": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "catalogItemId": {
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "catalogItemId",
+                  "quantity"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "quotedAt": {
+              "type": "string"
+            },
+            "readiness": {
+              "additionalProperties": false,
+              "properties": {
+                "allGroupsSelected": {
+                  "type": "boolean"
+                },
+                "noOfferExpired": {
+                  "type": "boolean"
+                },
+                "ready": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ready",
+                "allGroupsSelected",
+                "noOfferExpired"
+              ],
+              "type": "object"
+            },
+            "selections": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "groupNo": {
+                    "type": "integer"
+                  },
+                  "offerId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "groupNo",
+                  "offerId"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "state": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cartId",
+            "state",
+            "lines",
+            "selections",
+            "deliveryGroups",
+            "readiness",
+            "version"
+          ],
+          "type": "object"
+        },
+        "cartId": {
+          "type": "string"
+        },
+        "continueUrl": {
+          "type": "string"
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cartId",
+        "status",
+        "messages",
+        "cart"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Rank the quoted delivery offers of a cart, per shipment group. The order is computed by code, not by a model: earliest delivery day first, then lowest delivery charge, then latest delivery day, then faster tier, then offer id. Rank 1 is the recommendation (recommendedOfferId); expired offers are listed apart and never recommended; each offer shows its delivery charge. It changes nothing: choose with update_cart (deliverySelections). A cart with no quote returns a message saying to request one with update_cart.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cartId": {
+          "description": "the cart id returned by create_cart, e.g. cart-7701",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cartId"
+      ],
+      "type": "object"
+    },
+    "name": "rank_delivery_options",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "type": "string"
+        },
+        "cartId": {
+          "type": "string"
+        },
+        "destinationPostalPrefix": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "expiredOfferIds": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "groupNo": {
+                "type": "integer"
+              },
+              "lineNos": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "ranked": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "capacityBand": {
+                      "type": "string"
+                    },
+                    "charge": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amountMinor": {
+                          "type": "integer"
+                        },
+                        "currency": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "amountMinor",
+                        "currency"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "deliverByEarliest": {
+                      "type": "string"
+                    },
+                    "deliverByLatest": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "freeOver": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amountMinor": {
+                          "type": "integer"
+                        },
+                        "currency": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "amountMinor",
+                        "currency"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
+                    "offerId": {
+                      "type": "string"
+                    },
+                    "rank": {
+                      "type": "integer"
+                    },
+                    "selected": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "rank",
+                    "offerId",
+                    "tier",
+                    "deliverByEarliest",
+                    "deliverByLatest",
+                    "expiresAt",
+                    "selected"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "recommendedOfferId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "groupNo",
+              "lineNos",
+              "ranked",
+              "expiredOfferIds"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "cartId",
+        "basis",
+        "groups",
+        "messages"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Search the storefront catalog. Returns one page of products with id, title, category, effective price (minor units), inStock and purchasable, and nextCursor when there are more. Filter by free text, category, stock and a price range. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "categoryId": {
+          "description": "optional category id to restrict the search to, as returned in a result",
+          "type": "string"
+        },
+        "cursor": {
+          "description": "optional nextCursor of the previous page, passed back unchanged",
+          "type": "string"
+        },
+        "inStock": {
+          "description": "optional: true keeps only products that are in stock",
+          "type": [
+            "null",
+            "boolean"
+          ]
+        },
+        "limit": {
+          "description": "optional page size, 1 to 50; omitted means the catalog default",
+          "type": "integer"
+        },
+        "priceMax": {
+          "description": "optional highest price in minor currency units (cents)",
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "priceMin": {
+          "description": "optional lowest price in minor currency units (cents)",
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        "query": {
+          "description": "optional free-text search, at most 200 characters",
+          "type": "string"
+        },
+        "sort": {
+          "description": "optional sort order as the catalog names it; omitted means relevance",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "search_catalog",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogItemId": {
+                "type": "string"
+              },
+              "categoryId": {
+                "type": "string"
+              },
+              "effectivePrice": {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amountMinor",
+                  "currency"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "inStock": {
+                "type": "boolean"
+              },
+              "purchasable": {
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "catalogItemId",
+              "title",
+              "inStock",
+              "purchasable"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "nextCursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Suggest cart lines from a past order, for a shopper who wants it again. Reads the order and, for every distinct item, the product as it is today, and returns suggested lines in the order's own order: catalogItemId and quantity (what update_cart takes), whether the item is available now (exists, purchasable, in stock; otherwise unavailableReason), and currentPriceChanged (true when the effective price is not the list price; the order records no unit price, so compare effectivePrice with what the shopper paid). Quantities of an item that appears on several order lines are summed and capped at 99; at most 50 items. Computed by code, deterministic. It creates and updates NO cart: send the lines you want to update_cart, which replaces the whole cart. No shopper or address is read or returned. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "orderId": {
+          "description": "the id of the past order to suggest cart lines from, e.g. ord-5001",
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId"
+      ],
+      "type": "object"
+    },
+    "name": "suggest_reorder",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "catalogItemId": {
+                "type": "string"
+              },
+              "currentPriceChanged": {
+                "type": "boolean"
+              },
+              "effectivePrice": {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amountMinor",
+                  "currency"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "listPrice": {
+                "additionalProperties": false,
+                "properties": {
+                  "amountMinor": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amountMinor",
+                  "currency"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "quantity": {
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              },
+              "unavailableReason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "catalogItemId",
+              "quantity",
+              "available",
+              "currentPriceChanged"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "orderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId",
+        "lines",
+        "messages"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L3"
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "REPLACE the whole cart: it ends up holding exactly the given lines (others are removed, quantities set, new ones added). With a postalCode it sets the destination; when the lines or destination changed (or no quote exists) it requests a fresh delivery quote, and a quote that cannot be had is reported as a message, not as a failure. With deliverySelections it chooses delivery offers from the quote. Send every line each time. Changes state; the caller must hold the shopper's go-ahead. Requires an idempotencyKey: use a new one for each intended update; retrying the same update with the same key is safe and continues where a failed call stopped, and a key reused for a different change to the same line is refused (idempotency-key-reused).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cartId": {
+          "description": "the cart id returned by create_cart",
+          "type": "string"
+        },
+        "deliverySelections": {
+          "description": "optional delivery offers to choose, one per shipment group, taken from an existing quote. Omitted keeps the current choices",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "groupNo": {
+                "description": "the shipment group number of the quote, 1 or more",
+                "type": "integer"
+              },
+              "offerId": {
+                "description": "the offerId chosen for that group, from the cart's deliveryGroups or rank_delivery_options",
+                "type": "string"
+              }
+            },
+            "required": [
+              "groupNo",
+              "offerId"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "idempotencyKey": {
+          "description": "a new random value (1 to 128 visible ASCII characters) for this one intended update; reuse it only to retry the same call",
+          "type": "string"
+        },
+        "lines": {
+          "description": "EVERY line the cart should hold, at most 50, each product once; lines not listed are removed and an empty list empties the cart",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "catalogItemId": {
+                "description": "the catalog item id of the product",
+                "type": "string"
+              },
+              "quantity": {
+                "description": "how many units, 1 to 99",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "catalogItemId",
+              "quantity"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "postalCode": {
+          "description": "optional postal or ZIP code of the delivery destination; only its first three letters or digits are used. Omitted keeps the destination the cart has",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cartId",
+        "idempotencyKey",
+        "lines"
+      ],
+      "type": "object"
+    },
+    "name": "update_cart",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cart": {
+          "additionalProperties": false,
+          "properties": {
+            "cartId": {
+              "type": "string"
+            },
+            "deliveryGroups": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "groupNo": {
+                    "type": "integer"
+                  },
+                  "lineNos": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "offers": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "capacityBand": {
+                          "type": "string"
+                        },
+                        "deliverByEarliest": {
+                          "type": "string"
+                        },
+                        "deliverByLatest": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "offerId": {
+                          "type": "string"
+                        },
+                        "tier": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "offerId",
+                        "tier",
+                        "deliverByEarliest",
+                        "deliverByLatest",
+                        "expiresAt"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "groupNo",
+                  "lineNos",
+                  "offers"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "destinationPostalPrefix": {
+              "type": "string"
+            },
+            "estimate": {
+              "additionalProperties": false,
+              "properties": {
+                "currency": {
+                  "type": "string"
+                },
+                "deliveryMinor": {
+                  "type": "integer"
+                },
+                "estimateComplete": {
+                  "type": "boolean"
+                },
+                "itemsMinor": {
+                  "type": "integer"
+                },
+                "taxMinor": {
+                  "type": "integer"
+                },
+                "totalMinor": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "currency",
+                "itemsMinor",
+                "deliveryMinor",
+                "taxMinor",
+                "totalMinor",
+                "estimateComplete"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "lines": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "catalogItemId": {
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "catalogItemId",
+                  "quantity"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "quotedAt": {
+              "type": "string"
+            },
+            "readiness": {
+              "additionalProperties": false,
+              "properties": {
+                "allGroupsSelected": {
+                  "type": "boolean"
+                },
+                "noOfferExpired": {
+                  "type": "boolean"
+                },
+                "ready": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ready",
+                "allGroupsSelected",
+                "noOfferExpired"
+              ],
+              "type": "object"
+            },
+            "selections": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "groupNo": {
+                    "type": "integer"
+                  },
+                  "offerId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "groupNo",
+                  "offerId"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "state": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cartId",
+            "state",
+            "lines",
+            "selections",
+            "deliveryGroups",
+            "readiness",
+            "version"
+          ],
+          "type": "object"
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "cart",
+        "messages"
+      ],
+      "type": "object"
+    }
+  }
+]

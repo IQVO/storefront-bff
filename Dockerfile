@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     done
 
 # --- runtime stage ---
-FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS runtime
 RUN apk upgrade --no-cache && \
     apk add --no-cache ca-certificates tzdata && \
     addgroup -g 1000 -S app && adduser -u 1000 -S app -G app
@@ -40,7 +40,10 @@ WORKDIR /app
 # filesystem read-only. Logs go to stdout.
 COPY --from=build --chown=app:app /out/ ./
 USER 1000
-EXPOSE 8080
+EXPOSE 8080 8090 8093
 # cmd/api is the service's main binary (HTTP on :8080). Additional cmd/*
-# binaries are run by the chart with `command: ["/app/<dirname>"]`.
+# binaries are run by the chart with `command: ["/app/<dirname>"]`: cmd/mcp (the
+# shopper-shaped MCP server, MCP_ADDR :8090, docs/adr/0008-mcp-surface.md) runs
+# as /app/mcp, and cmd/a2a (the storefront's A2A agent, A2A_ADDR :8093,
+# docs/adr/0009-a2a-agent.md) as /app/a2a.
 ENTRYPOINT ["./api"]

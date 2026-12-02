@@ -9,6 +9,10 @@ cluster rebuild. This test is the sensor for that decision. It fails if:
   * the annotation names KongPlugins the chart does not render,
   * any auth/authorization plugin is configured (forbidden fleet-wide),
   * the MCP route does not rewrite its prefix to /mcp or the reports route to /reports,
+  * the MCP route carries ANY konghq.com/* annotation or attaches to the Kong Gateway: MCP is served by the Agent
+    Router (Envoy Gateway, warehouse-infra ADR 0015), the Kong plugins do not apply to it,
+  * the A2A route (ADR 0009) does not rewrite its prefix to /, carries ANY konghq.com/* annotation or attaches to
+    the Kong Gateway: A2A is served by the Agent Router too (warehouse-infra ADR 0014),
   * the CORS plugin does not allow Idempotency-Key and If-Match, does not expose ETag, Idempotency-Replayed and
     Mcp-Session-Id, or allows origin "*".
 
@@ -64,6 +68,35 @@ def main() -> int:
         failures.append("the all-components render has no HTTPRoute at all")
     if not plugins:
         failures.append("the enabled render contains no KongPlugin at all")
+    mcp_routes = [r for r in routes if r["metadata"]["name"].endswith("-mcp")]
+    if not mcp_routes:
+        failures.append("the all-components render has no MCP route: the Agent Router contract would go untested")
+    for r in mcp_routes:
+        name = r["metadata"]["name"]
+        kong_ann = [k for k in (r.get("metadata", {}).get("annotations") or {}) if k.startswith("konghq.com")]
+        if kong_ann:
+            failures.append(f"MCP route {name} carries Kong annotations {kong_ann}; it is served by the Agent Router")
+        for ref in r["spec"].get("parentRefs", []):
+            if (ref.get("name"), ref.get("namespace")) != ("agent-router", "envoy-gateway-system"):
+                failures.append(f"MCP route {name} attaches to {ref.get('namespace')}/{ref.get('name')}, expected envoy-gateway-system/agent-router")
+    a2a_routes = [r for r in routes if r["metadata"]["name"].endswith("-a2a")]
+    if not a2a_routes:
+        failures.append("the all-components render has no A2A route: the Agent Router contract would go untested")
+    for r in a2a_routes:
+        name = r["metadata"]["name"]
+        kong_ann = [k for k in (r.get("metadata", {}).get("annotations") or {}) if k.startswith("konghq.com")]
+        if kong_ann:
+            failures.append(f"A2A route {name} carries Kong annotations {kong_ann}; it is served by the Agent Router")
+        for ref in r["spec"].get("parentRefs", []):
+            if (ref.get("name"), ref.get("namespace")) != ("agent-router", "envoy-gateway-system"):
+                failures.append(f"A2A route {name} attaches to {ref.get('namespace')}/{ref.get('name')}, expected envoy-gateway-system/agent-router")
+        for rule in r.get("spec", {}).get("rules", []):
+            for f in rule.get("filters", []):
+                target = f.get("urlRewrite", {}).get("path", {}).get("replacePrefixMatch")
+                if f.get("type") == "URLRewrite" and target != "/":
+                    failures.append(f"A2A route {name} rewrites to {target!r}, expected '/'")
+    # Kong plugin contract: the routes Kong serves (api, reports) only.
+    routes = [r for r in routes if r not in mcp_routes and r not in a2a_routes]
     for r in routes:
         ann = (r.get("metadata", {}).get("annotations") or {}).get("konghq.com/plugins")
         if not ann:
@@ -77,7 +110,7 @@ def main() -> int:
         if p.get("plugin", "") in FORBIDDEN_PLUGINS:
             failures.append(f"KongPlugin {name} is '{p['plugin']}': authentication/authorization plugins are forbidden at the gateway")
 
-    for r in routes:
+    for r in routes + mcp_routes:
         name = r["metadata"]["name"]
         for rule in r.get("spec", {}).get("rules", []):
             for f in rule.get("filters", []):
@@ -107,7 +140,8 @@ def main() -> int:
         for f in failures:
             print(f"  - {f}")
         return 1
-    print(f"PASS: {len(routes)} HTTPRoutes annotated, {len(plugins)} KongPlugins, no auth plugin, defaults are a no-op")
+    print(f"PASS: {len(routes)} Kong HTTPRoutes annotated, {len(mcp_routes)} MCP and {len(a2a_routes)} A2A route on the Agent Router without Kong annotations, "
+          f"{len(plugins)} KongPlugins, no auth plugin, defaults are a no-op")
     return 0
 
 

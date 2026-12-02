@@ -72,8 +72,12 @@ already-lived incident, not a hypothetical:
   running it: `order-management` shipped this same file for a period
   without ever wiring it into CI, and no one noticed.
 - **TestMCPAdapterDependencyRule** (conditional, only if `cmd/mcp` exists)
-  — ADR-0008: MCP servers are additive inbound adapters. Nothing may
+  — MCP servers are additive inbound adapters. Nothing may
   depend on the MCP package; it may depend only on application+domain.
+  Here the MCP surface exists (docs/adr/0008-mcp-surface.md) and the sensors
+  of `mcp_surface_fitness_test.go` add: every tool declares L1/L2/L3, no
+  shopper/address/card field and no order-completing tool, no import of the
+  REST adapter, and no protocol SDK in the application and domain layers.
 - **TestNoAuthMiddlewareReintroduced** — encodes the fleet-wide
   2026-09-11 static-bearer-auth revert. An agent "helpfully" re-adding
   auth middleware fails CI instead of shipping unreviewed.

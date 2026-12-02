@@ -1,8 +1,11 @@
-# Default values for storefront-bff. One component: the api Deployment
-# (cmd/api: the storefront edge /api/storefront, a stateless backend-for-frontend
-# whose cart/session state rides in the shopper's cookie). The chart refuses to
-# render without the mandatory values below (named in the failure): the six
-# config.*Url base URLs of the sibling services it composes.
+# Default values for storefront-bff. The api Deployment (cmd/api: the storefront
+# edge /api/storefront, a stateless backend-for-frontend whose cart/session state
+# rides in the shopper's cookie) and, OFF by default, the mcp Deployment (cmd/mcp,
+# the shopper-shaped MCP server, docs/adr/0008-mcp-surface.md) and the a2a Deployment
+# (cmd/a2a, the storefront's A2A agent, docs/adr/0009-a2a-agent.md). The chart refuses
+# to render without the mandatory values below (named in the failure): the six
+# config.*Url base URLs of the sibling services it composes, and
+# mcp.storefrontWebUrl / a2a.storefrontWebUrl when mcp.enabled / a2a.enabled.
 
 replicaCount: 1
 
@@ -123,6 +126,98 @@ config:
   # LOG_LEVEL of the api: debug | info | warn | error. Unset = the binary's
   # own default (info).
   # logLevel: "info"
+
+# The MCP server (docs/adr/0008-mcp-surface.md): cmd/mcp, the same image started
+# with /app/mcp. It composes the same six upstreams through the same use cases as
+# the api and speaks MCP over Streamable HTTP (stateless) on mcp.httpAddr. It has
+# no database, no Kafka and no cookie: cart and order ids are tool arguments.
+# Unauthenticated by fleet rule. OFF by default; warehouse-infra turns it on.
+mcp:
+  enabled: false
+  replicaCount: 1
+  httpAddr: ":8090"                  # MCP_ADDR (the port must equal service.targetPort)
+  # STOREFRONT_WEB_URL: the absolute http(s) URL of the web storefront (the base
+  # of the continue_url that prepare_checkout returns to the agent). REQUIRED
+  # when mcp.enabled; the chart names it in the failure. No default.
+  storefrontWebUrl: ""
+  service:
+    type: ClusterIP
+    port: 8090
+    targetPort: 8090
+  # Exposure through the AGENT ROUTER (Envoy Gateway), never Kong: /api/mcp/storefront-bff
+  # -> Service :8090 with the prefix rewritten to /mcp. The parentRefs come from the
+  # platform anchor (warehouse-infra helm-values/_platform.yaml: mcp.route.parentRefs ->
+  # agent-router in envoy-gateway-system); there is no fallback to gatewayApi.parentRefs.
+  # No konghq.com annotation is rendered on this route.
+  route:
+    enabled: false
+    path: "/api/mcp/storefront-bff"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
+    parentRefs:
+      - name: ""
+        namespace: ""
+        sectionName: "http"
+  # Extra env vars of the mcp container as a raw list (same refusals as extraEnv).
+  extraEnv: []
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# The A2A agent (docs/adr/0009-a2a-agent.md): cmd/a2a, the same image started with
+# /app/a2a. One agent card, two skills (find_products_with_delivery, prepare_checkout),
+# over the same use cases as the api and the MCP server, JSON-RPC over HTTP on
+# a2a.httpAddr. No database, no Kafka, no cookie, no sibling agent. Unauthenticated by
+# fleet rule. OFF by default; warehouse-infra turns it on.
+a2a:
+  enabled: false
+  replicaCount: 1
+  httpAddr: ":8093"                  # A2A_ADDR (the port must equal service.targetPort)
+  # A2A_AGENT_URL: the absolute URL the Agent Card advertises (mandatory in the binary).
+  # Empty defaults to this release's in-cluster Service DNS
+  # (http://<release>-a2a.<ns>.svc.cluster.local:8093/); warehouse-infra can override it
+  # with the Agent Router path when the agent must be reachable off-cluster.
+  agentUrl: ""
+  # STOREFRONT_WEB_URL: the absolute http(s) URL of the web storefront (the base of the
+  # continue_url that prepare_checkout returns to the agent). REQUIRED when a2a.enabled;
+  # the chart names it in the failure. No default.
+  storefrontWebUrl: ""
+  service:
+    type: ClusterIP
+    port: 8093
+    targetPort: 8093
+  # Exposure through the AGENT ROUTER (Envoy Gateway), never Kong: /api/a2a/storefront-bff
+  # -> Service :8093 with the prefix rewritten to / (the JSON-RPC root; the well-known
+  # agent card stays reachable under the same prefix). parentRefs come from the platform
+  # anchor (warehouse-infra helm-values/_platform.yaml: a2a.route.parentRefs -> agent-router
+  # in envoy-gateway-system); there is no fallback to gatewayApi.parentRefs: an empty
+  # name refuses to render. No konghq.com annotation is rendered on this route.
+  route:
+    enabled: false
+    path: "/api/a2a/storefront-bff"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
+    parentRefs:
+      - name: ""
+        namespace: ""
+        sectionName: "http"
+  # Extra env vars of the a2a container as a raw list (same refusals as extraEnv).
+  extraEnv: []
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
 
 # Observability (the fleet standard): OTLP traces and metrics from the api.
 # SERVICE_VERSION is the image tag (appVersion when empty); ENVIRONMENT comes
