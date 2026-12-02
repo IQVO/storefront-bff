@@ -268,3 +268,34 @@ type CartUpdate struct {
 	Cart     Cart      `json:"cart"`
 	Messages []Message `json:"messages"`
 }
+
+// --- reorder suggestion -------------------------------------------------------------
+
+// ReorderLine is one suggested cart line of a past order, checked against the
+// catalog as it is today. Its CatalogItemID and Quantity are exactly what
+// update_cart takes as a line; the flags say whether to send it.
+type ReorderLine struct {
+	CatalogItemID string `json:"catalogItemId"`
+	Title         string `json:"title,omitempty"`
+	Quantity      int    `json:"quantity"`
+	// Available is true when the product can be put in a cart today: it
+	// exists, is purchasable and is in stock.
+	Available         bool   `json:"available"`
+	UnavailableReason string `json:"unavailableReason,omitempty"`
+	// CurrentPriceChanged is true when the current effective price is not the
+	// list price. The order carries no unit price to compare against, so the
+	// caller who needs a change since the purchase compares effectivePrice with
+	// what the shopper paid.
+	CurrentPriceChanged bool   `json:"currentPriceChanged"`
+	EffectivePrice      *Money `json:"effectivePrice,omitempty"`
+	ListPrice           *Money `json:"listPrice,omitempty"`
+}
+
+// ReorderSuggestion is the answer of suggest_reorder: the lines of one past
+// order as suggested cart lines. It changes nothing: no cart is created or
+// updated; the caller sends the lines it wants to update_cart.
+type ReorderSuggestion struct {
+	OrderID  string        `json:"orderId"`
+	Lines    []ReorderLine `json:"lines"`
+	Messages []Message     `json:"messages"`
+}

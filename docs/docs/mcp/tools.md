@@ -3,7 +3,7 @@ id: tools
 title: MCP tools
 sidebar_label: MCP tools
 sidebar_position: 1
-description: "The eight shopper-shaped MCP tools of storefront-bff with their authority levels, the hand-off to the web storefront and what the surface refuses to do, from the pinned tool registry."
+description: "The nine shopper-shaped MCP tools of storefront-bff with their authority levels, the hand-off to the web storefront and what the surface refuses to do, from the pinned tool registry."
 ---
 
 # MCP tools
@@ -37,6 +37,7 @@ cases are in `internal/application/usecases/agent.go`.
 | `get_cart` | L1 | `cartId` | read-only |
 | `get_order_status` | L1 | `orderId`, `checkoutId` (optional) | read-only |
 | `rank_delivery_options` | L2 | `cartId` | read-only |
+| `suggest_reorder` | L2 | `orderId` | read-only |
 | `create_cart` | L3 | `idempotencyKey` | writes |
 | `update_cart` | L3 | `cartId`, `idempotencyKey`, `lines`, `deliverySelections` (optional), `postalCode` (optional) | destructive |
 | `prepare_checkout` | L3 | `cartId`, `idempotencyKey` | writes |
@@ -51,12 +52,29 @@ go-ahead (`_meta` key `com.warehouse/authority`). There is no L4.
    the cart is replaced, a delivery quote is requested.
 3. `rank_delivery_options`: the order is computed by code (earliest delivery day, then lowest charge, then latest day, then
    faster tier, then offer id); the model explains it. Choose with `update_cart` and `deliverySelections`.
-4. `prepare_checkout`: returns `status`, `messages` and `continueUrl`. Give the link to the shopper.
+4. To buy a past order again, `suggest_reorder` with the `orderId` first (see below), then `update_cart` with the lines you keep.
+5. `prepare_checkout`: returns `status`, `messages` and `continueUrl`. Give the link to the shopper.
 
 `status` is `requires_escalation` (ready: the shopper continues on the web storefront), `incomplete` (the messages say what
 to fix: `cart-empty`, `destination-required`, `delivery-quote-required`, `delivery-selection-required`,
 `delivery-offer-expired`, `checkout-not-ready`) or `not_open`. `continueUrl` is `STOREFRONT_WEB_URL` + `/checkout?cartId=...`
 when ready, `/cart?cartId=...` while incomplete.
+
+## Reorder suggestion
+
+`suggest_reorder` (L2, [ADR 0009](/docs/adr/0009-a2a-agent)) reads one order through the use case behind `get_order_status` and
+every distinct item through the one behind `get_product`, and answers suggested cart lines in the order's own order:
+
+| Field | Meaning |
+| --- | --- |
+| `catalogItemId`, `quantity` | exactly a line of `update_cart`; an item on several order lines is summed and capped at 99; at most 50 items |
+| `available`, `unavailableReason` | `true` when the product exists, is purchasable and in stock; else `product-not-found`, `not-purchasable` or `out-of-stock` |
+| `currentPriceChanged` | `true` when the current effective price is not the list price. The order records no unit price, so a change since the purchase is for the caller to judge from `effectivePrice` |
+| `effectivePrice`, `listPrice` | the prices today, in minor units |
+
+It is deterministic code (`composition.ReorderLines`, `UnavailableReason`, `PriceAdjusted`), it creates and updates **no cart**
+and takes no `idempotencyKey`. A catalog that cannot answer fails the call instead of marking a product unavailable. No
+shopper, destination or address is read out of the order.
 
 ## What is not here, on purpose
 

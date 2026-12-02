@@ -126,6 +126,7 @@ func TestSchemaValidationRefusesMissingRequiredArguments(t *testing.T) {
 		"get_cart":         {},
 		"get_product":      {},
 		"get_order_status": {},
+		"suggest_reorder":  {},
 		"create_cart":      {},
 		"update_cart":      {"cartId": "c1", "idempotencyKey": "k"},
 		"prepare_checkout": {"cartId": "c1"},
@@ -170,5 +171,46 @@ func TestInvalidDetailSurvivesAndNothingElseDoes(t *testing.T) {
 	res := call(t, connect(t, shop), "get_cart", map[string]any{"cartId": "c"})
 	if text(res) != "validation-failed: every line quantity must be between 1 and 99" {
 		t.Fatalf("text = %q", text(res))
+	}
+}
+
+// suggest_reorder is L2: it reads an order and answers suggested cart lines; it
+// has no idempotency key because it writes nothing (the caller then uses update_cart).
+func TestSuggestReorderPassesTheOrderIDAndReturnsTheSuggestedLines(t *testing.T) {
+	price := &views.Money{AmountMinor: 1999, Currency: "USD"}
+	shop := &fakeShop{reorderOut: views.ReorderSuggestion{OrderID: "ord-1", Messages: []views.Message{},
+		Lines: []views.ReorderLine{{CatalogItemID: "p1", Quantity: 3, Available: true, EffectivePrice: price, ListPrice: price}}}}
+	got := ok(t, connect(t, shop), "suggest_reorder", map[string]any{"orderId": "ord-1"})
+	if shop.orderID != "ord-1" || !reflect.DeepEqual(shop.calls, []string{"SuggestReorder"}) {
+		t.Fatalf("orderID %q calls %v", shop.orderID, shop.calls)
+	}
+	lines, _ := got["lines"].([]any)
+	if got["orderId"] != "ord-1" || len(lines) != 1 {
+		t.Fatalf("result = %v", got)
+	}
+	line := lines[0].(map[string]any)
+	if line["catalogItemId"] != "p1" || line["quantity"] != float64(3) || line["available"] != true || line["currentPriceChanged"] != false {
+		t.Fatalf("line = %v", line)
+	}
+}
+
+func TestSuggestReorderDoesNotTakeAnIdempotencyKeyOrChangeAnything(t *testing.T) {
+	shop := &fakeShop{reorderOut: views.ReorderSuggestion{OrderID: "ord-1", Lines: []views.ReorderLine{}, Messages: []views.Message{}}}
+	ok(t, connect(t, shop), "suggest_reorder", map[string]any{"orderId": "ord-1"})
+	for _, c := range shop.calls {
+		if c == "ReplaceCart" || c == "OpenAnonymousCart" || c == "PrepareCheckout" {
+			t.Fatalf("suggest_reorder reached a write use case: %v", shop.calls)
+		}
+	}
+	if shop.actor.IdempotencyKey != "" {
+		t.Fatalf("actor = %+v", shop.actor)
+	}
+}
+
+func TestSuggestReorderErrorsUseTheRESTSlugs(t *testing.T) {
+	shop := &fakeShop{err: &usecases.RefusalError{Status: 404, Slug: "not-found", Title: "No order"}}
+	res := call(t, connect(t, shop), "suggest_reorder", map[string]any{"orderId": "ord-404"})
+	if !res.IsError || !strings.HasPrefix(text(res), "not-found: ") {
+		t.Fatalf("result = %q", text(res))
 	}
 }

@@ -48,7 +48,7 @@ oversize reply, expired budget) becomes an edge problem.
 | Binary | Role | Port | Probes |
 | --- | --- | --- | --- |
 | `cmd/api` | The storefront edge: REST under `/api/storefront` (prefix optional), composition over six upstream REST services, no workers or consumers. | `PORT`, default `8080` (all interfaces) | `GET /healthz`, `GET /readyz`: both static `200 {"status":"ok"}`; readiness does **not** probe the upstreams |
-| `cmd/mcp` | The shopper-shaped MCP server ([ADR 0008](/docs/adr/0008-mcp-surface)): 8 tools over the same composition use cases, Streamable HTTP, stateless, unauthenticated. No cookie, no state, no purchase tool. Deployed behind `mcp.enabled` (default off). | `MCP_ADDR`, default `:8090` | `GET /healthz`, `GET /readyz`: static `200` |
+| `cmd/mcp` | The shopper-shaped MCP server ([ADR 0008](/docs/adr/0008-mcp-surface)): 9 tools over the same composition use cases, Streamable HTTP, stateless, unauthenticated. No cookie, no state, no purchase tool. Deployed behind `mcp.enabled` (default off). | `MCP_ADDR`, default `:8090` | `GET /healthz`, `GET /readyz`: static `200` |
 
 `cmd/api` and `cmd/mcp` are the two directories under `cmd/`; there is no A2A
 server. Both wire the same gateway (`usecases.NewGateway` over the outbound REST

@@ -138,7 +138,7 @@ func prepareThroughMCP(ctx context.Context, t *testing.T, endpoint string) {
 	}
 	defer func() { _ = session.Close() }()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 8 {
+	if err != nil || len(tools.Tools) != 9 {
 		t.Fatalf("%s: tools = %v err = %v", endpoint, tools, err)
 	}
 	res, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "prepare_checkout", Arguments: map[string]any{"cartId": "c1", "idempotencyKey": "k-1"}})
