@@ -9,8 +9,9 @@ backend-for-frontend that composes six upstream services over REST
 customer-ordering), mints the upstream Idempotency-Keys per user action and
 keeps cart/shopper ids in a cookie. It has NO domain model, NO database and NO
 Kafka runtime path; what it owns is composition and edge rules
-(`internal/domain/composition`, pure, standard library only). Two binaries:
-`cmd/api` (REST edge) and `cmd/mcp` (shopper-shaped MCP `:8090`, ADR 0008).
+(`internal/domain/composition`, pure, standard library only). Three binaries:
+`cmd/api` (REST edge), `cmd/mcp` (shopper-shaped MCP `:8090`, ADR 0008) and `cmd/a2a` (A2A agent `:8093`,
+ADR 0009: `find_products_with_delivery` L1, `prepare_checkout` L3, no complete-checkout skill).
 
 ## Hard rules (each one is fitness-tested or decided in an ADR)
 
@@ -54,7 +55,7 @@ Kafka runtime path; what it owns is composition and edge rules
     the REST edge over the same closed allowlist; there is NO `complete_checkout` tool (`prepare_checkout` returns
     a `continue_url` and the shopper confirms on the web page), no shopper, `me` or address tool, and no card or
     address field in any tool schema; cart and checkout ids are explicit arguments, destination is a postal code.
-    L1 reads, L2 `rank_delivery_options`, L3 `create_cart`, `update_cart`, `prepare_checkout`
+    L1 reads, L2 `rank_delivery_options`, `suggest_reorder`, L3 `create_cart`, `update_cart`, `prepare_checkout`
     (`TestEveryMCPToolDeclaresAuthority`, `TestMCPAdapterDependencyRule`).
 
 ## Commands
