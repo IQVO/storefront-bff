@@ -146,6 +146,7 @@ func prepareThroughMCP(ctx context.Context, t *testing.T, endpoint string) {
 		t.Fatalf("%s: prepare_checkout = %+v err = %v", endpoint, res, err)
 	}
 	got := res.StructuredContent.(map[string]any)
+	got = plainJSON(t, got) // numbers as float64 (go-sdk 1.9)
 	if got["status"] != "requires_escalation" || got["continueUrl"] != "https://shop.example/checkout?cartId=c1" {
 		t.Fatalf("%s: result = %v", endpoint, got)
 	}

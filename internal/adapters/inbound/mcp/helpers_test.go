@@ -2,6 +2,7 @@ package mcp_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -122,7 +123,17 @@ func ok(t *testing.T, session *sdk.ClientSession, name string, args map[string]a
 	if !isMap {
 		t.Fatalf("%s: structured content = %#v, want an object", name, res.StructuredContent)
 	}
-	return sc
+	// go-sdk 1.9 decodes the structured content with json.Number; the tests
+	// compare numbers as float64, like any JSON client of the wire format
+	out := map[string]any{}
+	raw, err := json.Marshal(sc)
+	if err != nil {
+		t.Fatalf("%s: re-marshal structured content: %v", name, err)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("%s: re-decode structured content: %v", name, err)
+	}
+	return out
 }
 
 func text(res *sdk.CallToolResult) string {
