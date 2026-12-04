@@ -139,12 +139,11 @@ func TestIntegrationUpdateCartReportsReuseAndQuoteFailureInBand(t *testing.T) {
 	}
 }
 
-// prepare_checkout hands the purchase to the shopper: status, messages and a
-// continueUrl on STOREFRONT_WEB_URL; it refreshes a missing quote with a keyed
-// write and NEVER opens a checkout session or reads an order
-// (docs/docs/mcp/tools.md; ADR 0008 decision 2).
-func TestIntegrationPrepareCheckoutHandsOffAndNeverBuys(t *testing.T) {
-	t.Parallel()
+// itPrepareFakes adds the carts of the prepare_checkout cases to the cart
+// double: c1 ready, c2 with a destination but no quote (the refresh makes it
+// ready), c3 with no destination, c4 closed.
+func itPrepareFakes(t *testing.T) *itFakes {
+	t.Helper()
 	f := itWrites(t)
 	f.on(envCart, "GET /carts/c1", itAnswer{status: 200, body: itCart("c1", "OPEN", "787", itLineP1, true, true)})
 	f.on(envCart, "GET /carts/c2", itAnswer{status: 200, body: itCart("c2", "OPEN", "787", itLineP1, false, false)})
@@ -153,11 +152,31 @@ func TestIntegrationPrepareCheckoutHandsOffAndNeverBuys(t *testing.T) {
 	}})
 	f.on(envCart, "GET /carts/c3", itAnswer{status: 200, body: itCart("c3", "OPEN", "", itLineP1, false, false)})
 	f.on(envCart, "GET /carts/c4", itAnswer{status: 200, body: itCart("c4", "CLOSED", "787", itLineP1, true, true)})
+	return f
+}
+
+// assertNeverBuys: prepare_checkout reaches no service but shopping-cart, so
+// no checkout session is opened and no order is read (ADR 0008 decision 2).
+func assertNeverBuys(t *testing.T, f *itFakes) {
+	t.Helper()
+	for _, env := range []string{envCheckout, envOrdering, envDelivery, envDiscovery, envPricing} {
+		if reqs := f.requests(env); len(reqs) != 0 {
+			t.Errorf("prepare_checkout called %s: %v", env, reqs)
+		}
+	}
+}
+
+// prepare_checkout hands the purchase to the shopper: a ready cart answers
+// requires_escalation with the web storefront's /checkout link and causes no
+// write; a cart without a quote is refreshed by ONE keyed write
+// (docs/docs/mcp/tools.md "The flow of an agent"; ADR 0008 decision 2).
+func TestIntegrationPrepareCheckoutReadyAndRefreshedCarts(t *testing.T) {
+	t.Parallel()
+	f := itPrepareFakes(t)
 	session := itClient(t, itBoot(t, f, nil), "/mcp")
 	prepare := func(id, key string) map[string]any {
 		return itOK(t, session, "prepare_checkout", map[string]any{"cartId": id, "idempotencyKey": key})
 	}
-
 	ready := prepare("c1", "it-prep-1")
 	if ready["status"] != "requires_escalation" || ready["continueUrl"] != "https://shop.example/checkout?cartId=c1" || !slices.Contains(itCodes(ready), "shopper-confirms-on-web") {
 		t.Fatalf("ready cart = %v", ready)
@@ -165,7 +184,6 @@ func TestIntegrationPrepareCheckoutHandsOffAndNeverBuys(t *testing.T) {
 	if seq := itWriteSeq(f); len(seq) != 0 {
 		t.Fatalf("a ready cart caused the writes %+v", seq)
 	}
-
 	refreshed := prepare("c2", "it-prep-2")
 	if refreshed["status"] != "requires_escalation" || refreshed["continueUrl"] != "https://shop.example/checkout?cartId=c2" {
 		t.Fatalf("cart with a refreshed quote = %v", refreshed)
@@ -173,22 +191,33 @@ func TestIntegrationPrepareCheckoutHandsOffAndNeverBuys(t *testing.T) {
 	if seq := itWriteSeq(f); len(seq) != 1 || seq[0].Path != "/carts/c2/delivery-quotes" || seq[0].Key != itKey("POST /carts/c2/delivery-quotes", "c2", "it-prep-2") {
 		t.Fatalf("quote refresh = %+v", seq)
 	}
+	assertNeverBuys(t, f)
+}
 
-	incomplete := prepare("c3", "it-prep-3")
+// An incomplete cart answers what is missing and links to the cart page, a
+// closed cart is not_open with no link, neither writes; the key guard runs
+// before any call (docs/docs/mcp/tools.md "The flow of an agent", "Idempotency and errors").
+func TestIntegrationPrepareCheckoutIncompleteClosedAndGuardedCarts(t *testing.T) {
+	t.Parallel()
+	f := itPrepareFakes(t)
+	session := itClient(t, itBoot(t, f, nil), "/mcp")
+	incomplete := itOK(t, session, "prepare_checkout", map[string]any{"cartId": "c3", "idempotencyKey": "it-prep-3"})
 	if incomplete["status"] != "incomplete" || incomplete["continueUrl"] != "https://shop.example/cart?cartId=c3" || !slices.Contains(itCodes(incomplete), "destination-required") {
 		t.Fatalf("cart without destination = %v", incomplete)
 	}
-	closed := prepare("c4", "it-prep-4")
+	closed := itOK(t, session, "prepare_checkout", map[string]any{"cartId": "c4", "idempotencyKey": "it-prep-4"})
 	if _, has := closed["continueUrl"]; closed["status"] != "not_open" || has || !slices.Contains(itCodes(closed), "cart-not-open") {
 		t.Fatalf("closed cart = %v", closed)
 	}
-
-	for _, env := range []string{envCheckout, envOrdering, envDelivery, envDiscovery, envPricing} {
-		if reqs := f.requests(env); len(reqs) != 0 {
-			t.Errorf("prepare_checkout called %s: %v", env, reqs)
-		}
+	if seq := itWriteSeq(f); len(seq) != 0 {
+		t.Fatalf("an incomplete or closed cart caused the writes %+v", seq)
 	}
+	before := len(f.requests(""))
 	if text := itToolError(t, session, "prepare_checkout", map[string]any{"cartId": "c1", "idempotencyKey": ""}); !strings.Contains(text, "validation-failed") {
 		t.Fatalf("an empty key answered %s", text)
 	}
+	if len(f.requests("")) != before {
+		t.Fatal("a refused key reached the upstreams")
+	}
+	assertNeverBuys(t, f)
 }

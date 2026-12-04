@@ -38,16 +38,8 @@ func itReadFakes(t *testing.T) *itFakes {
 	return f
 }
 
-// find_products_with_delivery answers the catalog's products in the catalog's
-// order, each with its advisory estimate; a product whose estimate cannot be
-// had is still listed, with a delivery-estimate-unavailable message; the skill
-// is READ-ONLY (docs/docs/a2a/agent.md "Skills"; ADR 0009 decision 1).
-func TestIntegrationFindProductsAnswersFromTheUpstreamsAndNeverWrites(t *testing.T) {
-	t.Parallel()
-	f := itReadFakes(t)
-	_, client := itDiscover(t, itBoot(t, f, nil), "/")
-
-	got := itSkill(t, client, "find_products_with_delivery", map[string]any{"query": "kettle", "postalCode": "78701"})
+func assertFindAnswer(t *testing.T, got itReply) {
+	t.Helper()
 	found := got.data(t, "productsWithDelivery")
 	products := found["products"].([]any)
 	p := func(i int) map[string]any { return products[i].(map[string]any) }
@@ -61,6 +53,33 @@ func TestIntegrationFindProductsAnswersFromTheUpstreamsAndNeverWrites(t *testing
 	if p(1)["delivery"] != nil || p(1)["inStock"] != false || !slices.Equal(itCodes(p(1)["messages"]), []string{"delivery-estimate-unavailable"}) {
 		t.Fatalf("p2 = %v", p(1))
 	}
+}
+
+// assertFindReadOnly proves the skill read-only: the only non-GET is the
+// advisory estimate (no Idempotency-Key) and only discovery and delivery-promise are called.
+func assertFindReadOnly(t *testing.T, f *itFakes) {
+	t.Helper()
+	for _, r := range f.requests("") {
+		if r.Method != "GET" && (r.Method != "POST" || r.Path != "/delivery-estimates" || r.Key != "") {
+			t.Errorf("a read-only skill sent %+v", r)
+		}
+	}
+	for _, env := range []string{envCart, envCheckout, envOrdering, envPricing} {
+		if reqs := f.requests(env); len(reqs) != 0 {
+			t.Errorf("find_products_with_delivery called %s: %v", env, reqs)
+		}
+	}
+}
+
+// find_products_with_delivery answers the catalog's products in the catalog's
+// order, each with its advisory estimate; a product whose estimate cannot be
+// had is still listed, with a delivery-estimate-unavailable message; the skill
+// is READ-ONLY (docs/docs/a2a/agent.md "Skills"; ADR 0009 decision 1).
+func TestIntegrationFindProductsAnswersFromTheUpstreamsAndNeverWrites(t *testing.T) {
+	t.Parallel()
+	f := itReadFakes(t)
+	_, client := itDiscover(t, itBoot(t, f, nil), "/")
+	assertFindAnswer(t, itSkill(t, client, "find_products_with_delivery", map[string]any{"query": "kettle", "postalCode": "78701"}))
 	// limit is optional, 1 to 10, default 5
 	itSkill(t, client, "find_products_with_delivery", map[string]any{"query": "kettle", "postalCode": "78701", "limit": 3})
 	var limits []string
@@ -73,16 +92,7 @@ func TestIntegrationFindProductsAnswersFromTheUpstreamsAndNeverWrites(t *testing
 	if !slices.Equal(limits, []string{"kettle:5", "kettle:3"}) {
 		t.Fatalf("catalog was asked %v", limits)
 	}
-	for _, r := range f.requests("") {
-		if r.Method != "GET" && (r.Method != "POST" || r.Path != "/delivery-estimates" || r.Key != "") {
-			t.Errorf("a read-only skill sent %+v", r)
-		}
-	}
-	for _, env := range []string{envCart, envCheckout, envOrdering, envPricing} {
-		if reqs := f.requests(env); len(reqs) != 0 {
-			t.Errorf("find_products_with_delivery called %s: %v", env, reqs)
-		}
-	}
+	assertFindReadOnly(t, f)
 }
 
 // Request-shape failures are ANSWERED in-band as problems with their documented

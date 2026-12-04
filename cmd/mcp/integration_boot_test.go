@@ -149,6 +149,41 @@ var itAuthority = map[string]string{
 	"create_cart": "L3", "update_cart": "L3", "prepare_checkout": "L3",
 }
 
+// assertToolSet checks one endpoint's tools/list against the documented set
+// and authority levels, and that only the L3 tools are not read-only.
+func assertToolSet(t *testing.T, endpoint string, tools []*sdk.Tool) {
+	t.Helper()
+	got := map[string]string{}
+	for _, tool := range tools {
+		level, _ := tool.Meta["com.warehouse/authority"].(string)
+		got[tool.Name] = level
+		if write := level == "L3"; tool.Annotations == nil || tool.Annotations.ReadOnlyHint == write {
+			t.Errorf("%s %s: annotations = %+v at %s", endpoint, tool.Name, tool.Annotations, level)
+		}
+	}
+	if len(got) != len(itAuthority) {
+		t.Fatalf("%s tools = %v, want the nine documented", endpoint, got)
+	}
+	for name, level := range itAuthority {
+		if got[name] != level {
+			t.Errorf("%s: %s authority = %q, want %s", endpoint, name, got[name], level)
+		}
+	}
+}
+
+// itGone requires that nothing listens at the url any more.
+func itGone(t *testing.T, url string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("the listener still answers after shutdown")
+	}
+}
+
 // Boot, probes, both mount points, the nine tools with their authority and
 // the clean shutdown (docs/docs/mcp/tools.md "Probes", "Endpoint", ADR 0008).
 func TestIntegrationBootServesProbesBothMountsAndStopsCleanly(t *testing.T) {
@@ -165,22 +200,7 @@ func TestIntegrationBootServesProbesBothMountsAndStopsCleanly(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s tools/list: %v", endpoint, err)
 		}
-		got := map[string]string{}
-		for _, tool := range tools.Tools {
-			level, _ := tool.Meta["com.warehouse/authority"].(string)
-			got[tool.Name] = level
-			if write := level == "L3"; tool.Annotations != nil && tool.Annotations.ReadOnlyHint == write {
-				t.Errorf("%s %s: readOnlyHint = %t at %s", endpoint, tool.Name, tool.Annotations.ReadOnlyHint, level)
-			}
-		}
-		if len(got) != len(itAuthority) {
-			t.Fatalf("%s tools = %v, want the nine documented", endpoint, got)
-		}
-		for name, level := range itAuthority {
-			if got[name] != level {
-				t.Errorf("%s: %s authority = %q, want %s", endpoint, name, got[name], level)
-			}
-		}
+		assertToolSet(t, endpoint, tools.Tools)
 	}
 	if reqs := f.requests(""); len(reqs) != 0 {
 		t.Fatalf("booting and listing tools called the upstreams: %v", reqs)
@@ -188,9 +208,7 @@ func TestIntegrationBootServesProbesBothMountsAndStopsCleanly(t *testing.T) {
 	if err := itStop(t, s); err != nil {
 		t.Fatalf("clean shutdown: %v", err)
 	}
-	if _, err := http.Get("http://" + s.addr + "/healthz"); err == nil { //nolint:noctx,bodyclose // the listener must be gone
-		t.Fatal("the listener still answers after shutdown")
-	}
+	itGone(t, "http://"+s.addr+"/healthz")
 }
 
 // No tool places an order, opens a checkout session, or touches a shopper,

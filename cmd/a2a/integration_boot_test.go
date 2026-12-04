@@ -184,6 +184,26 @@ func itCodes(msgs any) []string {
 	return out
 }
 
+// assertCard checks the served card against the documented one: no security
+// schemes, no streaming, the advertised A2A_AGENT_URL, and the two skills with
+// their authority tags (docs/docs/a2a/agent.md "Skills"; ADR 0009 decision 1).
+func assertCard(t *testing.T, card *a2a.AgentCard) {
+	t.Helper()
+	if card.Name != "storefront-bff" || card.Version != "it-1" || card.Capabilities.Streaming || len(card.SecuritySchemes) != 0 || len(card.SecurityRequirements) != 0 {
+		t.Fatalf("card = %+v", card)
+	}
+	if len(card.SupportedInterfaces) != 1 || card.SupportedInterfaces[0].URL != itAgentURL {
+		t.Fatalf("the card does not advertise A2A_AGENT_URL: %+v", card.SupportedInterfaces)
+	}
+	tags := map[string][]string{}
+	for _, sk := range card.Skills {
+		tags[sk.ID] = sk.Tags
+	}
+	if len(tags) != 2 || !slices.Contains(tags["find_products_with_delivery"], "authority:L1") || !slices.Contains(tags["prepare_checkout"], "authority:L3") {
+		t.Fatalf("skills = %v", tags)
+	}
+}
+
 // Boot, probes, the card served at the well-known path, both JSON-RPC mount
 // points and the clean shutdown (docs/docs/a2a/agent.md; ADR 0009 decision 1).
 func TestIntegrationBootServesProbesCardAndBothEndpointsAndStopsCleanly(t *testing.T) {
@@ -197,19 +217,7 @@ func TestIntegrationBootServesProbesCardAndBothEndpointsAndStopsCleanly(t *testi
 	}
 	for _, endpoint := range []string{"/", "/a2a"} {
 		card, client := itDiscover(t, s, endpoint)
-		if card.Name != "storefront-bff" || card.Version != "it-1" || card.Capabilities.Streaming || len(card.SecuritySchemes) != 0 || len(card.SecurityRequirements) != 0 {
-			t.Fatalf("card = %+v", card)
-		}
-		if len(card.SupportedInterfaces) != 1 || card.SupportedInterfaces[0].URL != itAgentURL {
-			t.Fatalf("the card does not advertise A2A_AGENT_URL: %+v", card.SupportedInterfaces)
-		}
-		tags := map[string][]string{}
-		for _, sk := range card.Skills {
-			tags[sk.ID] = sk.Tags
-		}
-		if len(tags) != 2 || !slices.Contains(tags["find_products_with_delivery"], "authority:L1") || !slices.Contains(tags["prepare_checkout"], "authority:L3") {
-			t.Fatalf("skills = %v", tags)
-		}
+		assertCard(t, card)
 		reply := itSkill(t, client, "find_products_with_delivery", map[string]any{"query": "kettle", "postalCode": "78701"})
 		if reply.data(t, "productsWithDelivery")["destinationPostalPrefix"] != "787" || reply.ctx != "ctx-it-1" || reply.text == "" {
 			t.Fatalf("%s: reply = %s ctx %q text %q", endpoint, reply.raw, reply.ctx, reply.text)

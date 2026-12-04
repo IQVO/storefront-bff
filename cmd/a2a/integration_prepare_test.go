@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a2aproject/a2a-go/v2/a2aclient"
+
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
 )
 
@@ -49,28 +51,39 @@ func itPrepareFakes(t *testing.T) *itFakes {
 	return f
 }
 
-// prepare_checkout is a hand-off, not a purchase: status, messages and a
-// continueUrl on STOREFRONT_WEB_URL; a missing quote is refreshed by ONE keyed
-// write whose upstream key is namespaced `a2a.` (so the MCP surface's same key
-// is another request); a ready cart is not written at all; checkout and
-// customer-ordering are never called (docs/docs/a2a/agent.md; ADR 0009 decision 1).
+// assertNeverBuys: prepare_checkout reaches no service but shopping-cart, so
+// no checkout session is opened and no order is read.
+func assertNeverBuys(t *testing.T, f *itFakes) {
+	t.Helper()
+	for _, env := range []string{envCheckout, envOrdering, envDelivery, envDiscovery, envPricing} {
+		if reqs := f.requests(env); len(reqs) != 0 {
+			t.Errorf("prepare_checkout called %s: %v", env, reqs)
+		}
+	}
+}
+
+func itPrepare(t *testing.T, client *a2aclient.Client, id, key string) map[string]any {
+	t.Helper()
+	return itSkill(t, client, "prepare_checkout", map[string]any{"cartId": id, "idempotencyKey": key}).data(t, "checkoutPreparation")
+}
+
+// prepare_checkout hands the purchase to the shopper: a ready cart answers
+// requires_escalation with the web storefront's /checkout link and causes no
+// write; a missing quote is refreshed by ONE keyed write whose upstream key is
+// namespaced `a2a.` (so the MCP surface's same key is another request)
+// (docs/docs/a2a/agent.md; ADR 0009 decision 1).
 func TestIntegrationPrepareCheckoutHandsOffWithANamespacedKey(t *testing.T) {
 	t.Parallel()
 	f := itPrepareFakes(t)
 	_, client := itDiscover(t, itBoot(t, f, nil), "/")
-	prepare := func(id, key string) map[string]any {
-		return itSkill(t, client, "prepare_checkout", map[string]any{"cartId": id, "idempotencyKey": key}).data(t, "checkoutPreparation")
-	}
-
-	ready := prepare("c1", "it-prep-1")
+	ready := itPrepare(t, client, "c1", "it-prep-1")
 	if ready["cartId"] != "c1" || ready["status"] != "requires_escalation" || ready["continueUrl"] != "https://shop.example/checkout?cartId=c1" || !slices.Contains(itCodes(ready["messages"]), "shopper-confirms-on-web") {
 		t.Fatalf("ready cart = %v", ready)
 	}
 	if seq := itWriteSeq(f); len(seq) != 0 {
 		t.Fatalf("a ready cart caused the writes %+v", seq)
 	}
-
-	refreshed := prepare("c2", "it-prep-2")
+	refreshed := itPrepare(t, client, "c2", "it-prep-2")
 	if refreshed["status"] != "requires_escalation" || refreshed["continueUrl"] != "https://shop.example/checkout?cartId=c2" {
 		t.Fatalf("cart with a refreshed quote = %v", refreshed)
 	}
@@ -79,26 +92,30 @@ func TestIntegrationPrepareCheckoutHandsOffWithANamespacedKey(t *testing.T) {
 	if len(seq) != 1 || seq[0].Path != "/carts/c2/delivery-quotes" || seq[0].Key != itKey(route, "c2", "a2a.it-prep-2") || seq[0].Key == itKey(route, "c2", "it-prep-2") {
 		t.Fatalf("quote refresh = %+v", seq)
 	}
+	assertNeverBuys(t, f)
+}
 
-	incomplete := prepare("c3", "it-prep-3")
+// An incomplete cart says what is missing and links to the cart page, a closed
+// cart is not_open with no link, and a provider that refuses the quote refresh
+// (409 idempotency-key-reused) still gets an answer carrying a
+// delivery-quote-failed message (docs/docs/a2a/agent.md; ADR 0008 decision 5).
+func TestIntegrationPrepareCheckoutIncompleteClosedAndRefusedCarts(t *testing.T) {
+	t.Parallel()
+	f := itPrepareFakes(t)
+	_, client := itDiscover(t, itBoot(t, f, nil), "/")
+	incomplete := itPrepare(t, client, "c3", "it-prep-3")
 	if incomplete["status"] != "incomplete" || incomplete["continueUrl"] != "https://shop.example/cart?cartId=c3" || !slices.Contains(itCodes(incomplete["messages"]), "destination-required") {
 		t.Fatalf("cart without destination = %v", incomplete)
 	}
-	closed := prepare("c4", "it-prep-4")
+	closed := itPrepare(t, client, "c4", "it-prep-4")
 	if _, has := closed["continueUrl"]; closed["status"] != "not_open" || has || !slices.Contains(itCodes(closed["messages"]), "cart-not-open") {
 		t.Fatalf("closed cart = %v", closed)
 	}
-	// a refused quote refresh is a message, the answer still comes
-	refused := prepare("c5", "it-prep-5")
+	refused := itPrepare(t, client, "c5", "it-prep-5")
 	if refused["status"] != "incomplete" || !slices.Contains(itCodes(refused["messages"]), "delivery-quote-failed") || !strings.Contains(itRaw(refused["messages"]), "idempotency-key-reused") {
 		t.Fatalf("cart whose quote the provider refused = %v", refused)
 	}
-
-	for _, env := range []string{envCheckout, envOrdering, envDelivery, envDiscovery, envPricing} {
-		if reqs := f.requests(env); len(reqs) != 0 {
-			t.Errorf("prepare_checkout called %s: %v", env, reqs)
-		}
-	}
+	assertNeverBuys(t, f)
 }
 
 // The idempotency guard runs BEFORE any use case: a missing, over-long (more

@@ -56,7 +56,7 @@ func newItFakes(t *testing.T) *itFakes {
 	f := &itFakes{answers: map[string]map[string]itAnswer{}, servers: map[string]*httptest.Server{}}
 	for _, name := range []string{envDiscovery, envDelivery, envPricing, envCart, envCheckout, envOrdering} {
 		f.answers[name] = map[string]itAnswer{}
-		f.servers[name] = httptest.NewServer(http.HandlerFunc(f.handler(name)))
+		f.servers[name] = httptest.NewServer(f.handler(name))
 		t.Cleanup(f.servers[name].Close)
 	}
 	return f
