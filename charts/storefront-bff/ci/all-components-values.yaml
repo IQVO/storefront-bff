@@ -1,5 +1,7 @@
 # Used by `helm lint` / `ct lint`: every optional value and component set at
-# once (api + HPA + gateway + ingress + every optional config.* value). Dummy
+# once (api + HPA + gateway + ingress + every optional config.* value + the MCP
+# server and the A2A agent, each with its Agent Router route, and the shopping
+# assistant in llm mode reading its key from an existing Secret). Dummy
 # upstream hosts; nothing here is ever dialled.
 config:
   cookieSecure: true
@@ -12,7 +14,15 @@ config:
   budgetQueryMs: 3000
   budgetCommandMs: 6000
   budgetConfirmMs: 20000
+  budgetAssistantTurnMs: 20000
   shutdownDrainDelay: "5s"
+assistant:
+  mode: llm
+  maxToolCalls: 6
+  llm:
+    model: claude-sonnet-4-5
+    baseUrl: "https://llm.example.invalid"
+    existingSecret: storefront-bff-llm
 autoscaling:
   api:
     enabled: true
@@ -27,3 +37,21 @@ gatewayApi:
   hosts:
     - path: /api/storefront
       pathType: PathPrefix
+mcp:
+  enabled: true
+  storefrontWebUrl: "https://shop.example.invalid"
+  route:
+    enabled: true
+    parentRefs:
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http
+a2a:
+  enabled: true
+  storefrontWebUrl: "https://shop.example.invalid"
+  route:
+    enabled: true
+    parentRefs:
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http

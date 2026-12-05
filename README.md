@@ -43,17 +43,22 @@ Page map (paths under `docs/docs/`):
 
 ## Architecture
 
-Hexagonal / ports & adapters, one stateless deployable. Dependencies point
+Hexagonal / ports & adapters, stateless deployables. Dependencies point
 inward only:
 
 ```
 cmd/api/                     the storefront edge: chi server on /api/storefront (prefix stripped), composition root
+cmd/mcp/                     the shopper-shaped MCP server (ADR 0008): Streamable HTTP on :8090, same gateway, off by default in the chart
+cmd/a2a/                     the storefront's A2A agent (ADR 0009): JSON-RPC over HTTP on :8093, two skills, same gateway, off by default in the chart
 internal/
   domain/composition/        pure Go: the upstream allowlist, call budgets, idempotency-key minting,
-                             the sf_state cookie encoding, card-data rejection, error classification
-  application/               ports (OUT interfaces), usecases (one per composed screen/action)
+                             the sf_state cookie encoding, card-data rejection, error classification,
+                             delivery-offer ranking, checkout assessment, the continue_url
+  application/               ports (OUT interfaces), usecases (one per composed screen/action; agent.go for the MCP tools),
+                             views (what an agent may read: no shopper, no address)
   adapters/
     inbound/http/            routes, DTOs, RFC 9457 problem+json errors, the cookie
+    inbound/mcp/             the MCP tools (L1/L2/L3), the golden tool registry
     inbound/requestlog/      the body-free request log
     outbound/rest/           the six upstream REST clients (trace-context propagating)
     outbound/telemetry/      OpenTelemetry wiring
@@ -86,6 +91,30 @@ go run ./cmd/api                # listens on :8080 (PORT), serves /api/storefron
 curl -i http://localhost:8080/healthz   # liveness; /readyz is served alongside
 ```
 
+The MCP server is a second binary over the same six upstreams. It needs one more
+variable, `STOREFRONT_WEB_URL`, the absolute URL of the web storefront that its
+`continue_url` points into (a boot error names it when missing):
+
+```sh
+export STOREFRONT_WEB_URL=http://localhost:8081
+go run ./cmd/mcp                # MCP over Streamable HTTP on :8090 (MCP_ADDR), endpoint /mcp
+```
+
+It offers `search_catalog`, `get_product`, `get_cart`, `get_order_status`,
+`rank_delivery_options`, `suggest_reorder`, `create_cart`, `update_cart` and `prepare_checkout`.
+There is no tool that places an order and none that reads a shopper or an address: the agent hands
+the shopper a link and the shopper confirms on the web page
+([ADR 0008](docs/adr/0008-mcp-surface.md), [ADR 0009](docs/adr/0009-a2a-agent.md)).
+
+```sh
+export STOREFRONT_WEB_URL=http://localhost:8081
+export A2A_AGENT_URL=http://localhost:8093/
+go run ./cmd/a2a                # A2A over JSON-RPC on :8093 (A2A_ADDR), card at /.well-known/agent-card.json
+```
+
+The A2A agent has two skills, `find_products_with_delivery` (L1) and `prepare_checkout` (L3), over the same use cases
+([ADR 0009](docs/adr/0009-a2a-agent.md)).
+
 ### Configuration
 
 | Env var | Default | Meaning |
@@ -96,7 +125,11 @@ curl -i http://localhost:8080/healthz   # liveness; /readyz is served alongside
 | `SHOPPING_CART_URL` | **required** | shopping-cart base URL (cart commands/reads) |
 | `CHECKOUT_URL` | **required** | checkout base URL (order placement) |
 | `CUSTOMER_ORDERING_URL` | **required** | customer-ordering base URL (order history) |
-| `PORT` | `8080` | Listen address port |
+| `PORT` | `8080` | Listen address port (`cmd/api`) |
+| `MCP_ADDR` | `:8090` | Listen address of `cmd/mcp` |
+| `A2A_ADDR` | `:8093` | Listen address of `cmd/a2a` |
+| `A2A_AGENT_URL` | **required** by `cmd/a2a` | Absolute URL the Agent Card advertises |
+| `STOREFRONT_WEB_URL` | **required** by `cmd/mcp` and `cmd/a2a` | Absolute URL of the web storefront: the base of the `continue_url` |
 | `COOKIE_SECURE` | `true` | `Secure` flag on the `sf_state` cookie (the chart defaults it to `false` for the plain-HTTP kind cluster) |
 | `BUDGET_QUERY_MS` | `2000` | Time budget for composed queries |
 | `BUDGET_COMMAND_MS` | `5000` | Time budget for composed commands |
@@ -126,7 +159,7 @@ Contract: [`apis/openapi.yaml`](apis/openapi.yaml) (OpenAPI; also mirrored on
 the warehouse-docs storefront site). The edge answers with or without the
 `/api/storefront` prefix (the binary strips its `BasePath`). Errors are
 RFC 9457 `application/problem+json`. Every `POST` and `PATCH` requires the
-page's `Idempotency-Key` (a fresh one per user submit, reused on retry; missing:
+page's `Idempotency-Key` (except the safe batch estimate, which writes nothing) (a fresh one per user submit, reused on retry; missing:
 400 `idempotency-key-required`). The BFF stores nothing: it forwards a key minted
 from (route, subject, page key), relays `Idempotency-Replayed: true` when the
 provider replayed, and passes the provider's 409 `idempotency-key-reused`
@@ -138,7 +171,9 @@ authentication) — there is no server-side session store.
 | Method and path | Composes |
 | --- | --- |
 | `GET /products`, `GET /products/{id}`, `GET /categories` | product-discovery (+ pricing) |
-| `POST /products/{id}/delivery-date-quotes` | delivery-promise |
+| `POST /products/{id}/delivery-date-quotes` | delivery-promise (+ pricing) |
+| `POST /delivery-estimates` (batch, up to 50 items, advisory; no Idempotency-Key needed, [ADR 0007](docs/adr/0007-batch-delivery-estimates-capacity-band-and-consolidated-tier.md)) | delivery-promise |
+| `POST /assistant/turns` (the shopping assistant: reads and proposes, never writes; no Idempotency-Key needed, [ADR 0010](docs/adr/0010-conversational-shopping-assistant.md)) | product-discovery, shopping-cart, customer-ordering, delivery-promise, pricing (reads), optionally the model API |
 | `GET /carts`, `POST /carts`, `GET /carts/{id}` | shopping-cart |
 | `POST /carts/{id}/lines`, `PATCH`/`DELETE /carts/{id}/lines/{item}` | shopping-cart |
 | `PUT /carts/{id}/destination`, `POST /carts/{id}/delivery-quotes`, `PUT /carts/{id}/delivery-selection` | shopping-cart + delivery-promise + pricing |

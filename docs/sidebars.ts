@@ -33,6 +33,16 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'MCP',
+      items: ['mcp/tools'],
+    },
+    {
+      type: 'category',
+      label: 'A2A',
+      items: ['a2a/agent'],
+    },
+    {
+      type: 'category',
       label: 'Development',
       items: ['development/testing'],
     },

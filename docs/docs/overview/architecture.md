@@ -48,9 +48,14 @@ oversize reply, expired budget) becomes an edge problem.
 | Binary | Role | Port | Probes |
 | --- | --- | --- | --- |
 | `cmd/api` | The storefront edge: REST under `/api/storefront` (prefix optional), composition over six upstream REST services, no workers or consumers. | `PORT`, default `8080` (all interfaces) | `GET /healthz`, `GET /readyz`: both static `200 {"status":"ok"}`; readiness does **not** probe the upstreams |
+| `cmd/mcp` | The shopper-shaped MCP server ([ADR 0008](/docs/adr/0008-mcp-surface)): 9 tools over the same composition use cases, Streamable HTTP, stateless, unauthenticated. No cookie, no state, no purchase tool. Deployed behind `mcp.enabled` (default off). | `MCP_ADDR`, default `:8090` | `GET /healthz`, `GET /readyz`: static `200` |
+| `cmd/a2a` | The storefront's A2A agent ([ADR 0009](/docs/adr/0009-a2a-agent), [A2A agent](/docs/a2a/agent)): one agent card, two skills (`find_products_with_delivery` L1, `prepare_checkout` L3) over the same composition use cases, JSON-RPC over HTTP, unauthenticated. No cookie, no state, no database, no purchase skill, no sibling call. Deployed behind `a2a.enabled` (default off). | `A2A_ADDR`, default `:8093` | `GET /healthz`, `GET /readyz`: static `200`; card at `/.well-known/agent-card.json` |
 
-`cmd/api` is the only directory under `cmd/`: there is no MCP server and no A2A
-server (the REST edge is the whole surface). Every variable is in
+`cmd/api`, `cmd/mcp` and `cmd/a2a` are the three directories under `cmd/`. All wire the
+same gateway (`usecases.NewGateway` over the outbound REST client): the MCP and A2A adapters
+(`internal/adapters/inbound/mcp`, `internal/adapters/inbound/a2a`) are additive and never
+import the REST adapter or each other, the A2A agent makes no call to a sibling agent, and the
+application and domain layers know no protocol SDK. Every variable is in
 [Configuration](/docs/operations/configuration); how it deploys and stops is in
 the [Runbook](/docs/operations/runbook).
 
@@ -128,7 +133,10 @@ tests in all. The ones that define this service:
 | `TestRuntimeBinaryHasNoInMemoryAdapters` | No non-test file under `cmd/**` imports an in-memory adapter. |
 | `TestNoGoFilesAtRepoRoot` | The module root holds no Go file. |
 | `TestNoAuthMiddlewareReintroduced` | No bearer or JWT code in the inbound adapters: REST is unauthenticated fleet-wide. |
-| `TestMCPAdapterDependencyRule`, `TestMCPOptionalToolInputsCarryOmitempty`, Kafka writer, outbox, CloudEvents and DLQ sensors | Fleet-template guards for features this service does not have (MCP, Kafka, outbox, CloudEvents) |
+| `TestMCPAdapterDependencyRule`, `TestMCPOptionalToolInputsCarryOmitempty` | The MCP adapter depends only on the application and domain layers and nothing depends on it; optional tool inputs are published optional. |
+| `TestMCPToolsDeclareAuthority`, `TestMCPSurfaceHasNoShopperAddressCardOrPurchaseField`, `TestMCPAdapterImportsNeitherRESTNorOutbound`, `TestApplicationAndDomainStayFreeOfTheMCPSDK` | ADR 0008: every tool declares L1, L2 or L3; no shopper, address, card field or order-completing tool; the adapter never imports the REST adapter, an outbound adapter or `cmd`. |
+| `TestA2AAdapterDependencyRule`, `TestNoOutboundA2AClient`, `TestA2ASkillsDeclareAuthority`, `TestA2AAgentIsAnAllowlistedSliceOfTheStorefront`, `TestA2ASurfaceHasNoShopperAddressCardOrPurchaseField` | ADR 0009: the A2A adapter depends only on the application and domain layers and nothing depends on it; no outbound A2A client; every skill declares one authority tag; the `Shop` seam is the two use cases of the two skills, with no database, Kafka, REST or MCP adapter import; no shopper, address, card field or order-completing skill id. |
+| Kafka writer, outbox, CloudEvents and DLQ sensors | Fleet-template guards for features this service does not have (Kafka, outbox, CloudEvents) |
 
 Each source-scanning sensor has a `...SensorBites` companion proving it can fail.
 Commands and counts are on [Testing](/docs/development/testing).

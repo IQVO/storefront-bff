@@ -123,6 +123,16 @@ type breakerTransport struct {
 	perHost map[string]*hostBreaker
 }
 
+// NewBreakerTransport wraps inner with the per-host circuit breaker of the
+// upstream client: five consecutive failures (transport errors, 5xx) open a
+// host's circuit for 10 s, then one probe decides. An open circuit answers
+// ErrCircuitOpen at once. The shopping assistant's model client reuses it
+// (docs/adr/0010), so a failing model API costs the shopper nothing but the
+// deterministic answer.
+func NewBreakerTransport(inner http.RoundTripper) http.RoundTripper {
+	return &breakerTransport{inner: inner, threshold: breakerThreshold, cooldown: breakerCooldown, now: time.Now, perHost: map[string]*hostBreaker{}}
+}
+
 func (t *breakerTransport) breakerFor(host string) *hostBreaker {
 	t.mu.Lock()
 	defer t.mu.Unlock()

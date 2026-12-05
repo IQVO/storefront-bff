@@ -1,0 +1,146 @@
+{{- if .Values.a2a.enabled }}
+{{- /*
+The A2A agent (cmd/a2a, docs/adr/0009-a2a-agent.md): a Deployment of the SAME image,
+started with /app/a2a. It composes the same six upstreams as the api and the MCP
+server through the same use cases, speaks A2A (JSON-RPC over HTTP, one agent card, two
+skills) on a2a.httpAddr and keeps no state: no cookie, no database, no Kafka, no
+call to a sibling agent. NO auth of any kind (fleet-wide revert 2026-09-11). Off by
+default; infra turns it on.
+*/ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "storefront-bff.a2aFullname" . }}
+  labels:
+    {{- include "storefront-bff.labels" . | nindent 4 }}
+    app.kubernetes.io/component: a2a
+spec:
+  replicas: {{ .Values.a2a.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "storefront-bff.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: a2a
+  template:
+    metadata:
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "storefront-bff.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: a2a
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "storefront-bff.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: a2a
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ include "storefront-bff.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/app/a2a"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.a2a.service.targetPort }}
+              protocol: TCP
+          # The env contract is cmd/a2a (main.go, telemetry.go) and
+          # internal/config/a2a.go: exactly the variables that binary reads,
+          # and nothing else. The api ConfigMap is deliberately NOT mounted
+          # (no PORT, no COOKIE_SECURE here). cmd/a2a has no database and no
+          # broker variable, no peer-agent URL and no auth env.
+          env:
+            - name: A2A_ADDR
+              value: {{ .Values.a2a.httpAddr | quote }}
+            # The Agent Card must advertise a URL agent clients can dial (docs/adr/0009):
+            # default to this release's in-cluster Service DNS.
+            - name: A2A_AGENT_URL
+              value: {{ .Values.a2a.agentUrl | default (printf "http://%s.%s.svc.cluster.local:%d/" (include "storefront-bff.a2aFullname" .) .Release.Namespace (int .Values.a2a.service.port)) | quote }}
+            - name: STOREFRONT_WEB_URL
+              value: {{ .Values.a2a.storefrontWebUrl | quote }}
+            - name: PRODUCT_DISCOVERY_URL
+              value: {{ .Values.config.productDiscoveryUrl | quote }}
+            - name: DELIVERY_PROMISE_URL
+              value: {{ .Values.config.deliveryPromiseUrl | quote }}
+            - name: SHOPPING_CART_URL
+              value: {{ .Values.config.shoppingCartUrl | quote }}
+            - name: CHECKOUT_URL
+              value: {{ .Values.config.checkoutUrl | quote }}
+            - name: CUSTOMER_ORDERING_URL
+              value: {{ .Values.config.customerOrderingUrl | quote }}
+            - name: PRICING_URL
+              value: {{ .Values.config.pricingUrl | quote }}
+            {{- if ne (toString .Values.config.budgetQueryMs) "" }}
+            - name: BUDGET_QUERY_MS
+              value: {{ .Values.config.budgetQueryMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.budgetCommandMs) "" }}
+            - name: BUDGET_COMMAND_MS
+              value: {{ .Values.config.budgetCommandMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.budgetConfirmMs) "" }}
+            - name: BUDGET_CONFIRM_MS
+              value: {{ .Values.config.budgetConfirmMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.logLevel) "" }}
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            {{- end }}
+            {{- if .Values.otel.enabled }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-a2a" .Values.otel.serviceName | quote }}
+            - name: SERVICE_VERSION
+              value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+            - name: ENVIRONMENT
+              value: {{ .Values.environment | quote }}
+            {{- end }}
+            {{- range .Values.a2a.extraEnv }}
+            - {{ toYaml . | nindent 14 | trim }}
+            {{- end }}
+          # GET /healthz and GET /readyz are served by cmd/a2a.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.a2a.resources | nindent 12 }}
+          # The service writes nothing to disk and the root filesystem is
+          # read-only; /tmp is a small scratch volume for the runtime.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

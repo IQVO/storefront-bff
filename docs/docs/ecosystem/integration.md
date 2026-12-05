@@ -19,8 +19,10 @@ edge**. Three words are used strictly:
 - **Absent**: no code on either side.
 
 The BFF speaks **synchronous REST only**. It has no Kafka producer or consumer,
-no database and no MCP or A2A endpoint, so there is no event contract to
-document and no AsyncAPI file.
+no database and no A2A endpoint, so there is no event contract to
+document and no AsyncAPI file. The MCP surface ([ADR 0008](/docs/adr/0008-mcp-surface))
+is another way in to the same six upstreams, not another way out: it calls the
+routes of the closed allowlist and nothing else.
 
 ## Edge map
 
@@ -72,7 +74,7 @@ call is refused before a request is built.
 | Upstream | Env var | Routes the BFF calls | Used by | Status |
 | --- | --- | --- | --- | --- |
 | product-discovery | `PRODUCT_DISCOVERY_URL` | `GET /products`, `GET /products/{id}`, `GET /categories` | search, product page, category tree | **Built + verified** |
-| delivery-promise | `DELIVERY_PROMISE_URL` | `POST /delivery-quotes` | `POST /products/{id}/delivery-date-quotes` | **Built + verified** |
+| delivery-promise | `DELIVERY_PROMISE_URL` | `POST /delivery-quotes`, `POST /delivery-estimates` | `POST /products/{id}/delivery-date-quotes`, `POST /delivery-estimates` | **Built + verified** |
 | pricing | `PRICING_URL` | `GET /delivery-charge-schedules/current` | the charge per tier on delivery dates | **Built + verified** |
 | shopping-cart | `SHOPPING_CART_URL` | `POST /carts`, `GET /carts`, `GET /carts/{id}`, `POST /carts/{id}/lines`, `PUT /carts/{id}/lines/{item}`, `DELETE /carts/{id}/lines/{item}`, `PUT /carts/{id}/destination`, `POST /carts/{id}/delivery-quotes`, `PUT /carts/{id}/delivery-selection` | the cart routes | **Built + verified** |
 | checkout | `CHECKOUT_URL` | `POST /checkout-sessions`, `GET /checkout-sessions/{id}`, `POST /checkout-sessions/{id}/confirmations` | open, poll, confirm | **Built + verified** |
@@ -102,6 +104,7 @@ Public paths map to upstream verbs in
 | BFF route | Calls | Required / optional |
 | --- | --- | --- |
 | `POST /products/{id}/delivery-date-quotes` | delivery-promise quote, then pricing charge schedule | the quote is required, the charge schedule is optional (tiers lose `charge` and `freeOver`) |
+| `POST /delivery-estimates` | delivery-promise `POST /delivery-estimates` only | one call, relayed unchanged; advisory, takes no Idempotency-Key ([ADR 0007](/docs/adr/0007-batch-delivery-estimates-capacity-band-and-consolidated-tier)) |
 | `GET /orders/{id}` | order, then order tracking, then the cookie's checkout session | the order is required; tracking and totals are optional, totals only when the session placed this order |
 | every other route | exactly one upstream call | the upstream answer is relayed untouched |
 
@@ -135,8 +138,12 @@ answered 409 `idempotency-key-reused` by the upstream.
   service or a payment provider: confirm sends only the PSP token to checkout,
   which owns authorisation.
 - **No call between BFF replicas, no shared cache, no session store.**
-- **No MCP and no A2A**: the REST edge is the only surface, and REST is
-  unauthenticated fleet-wide.
+- **No outbound A2A, no sibling agent.** The surfaces are the REST edge, the
+  shopper-shaped MCP server (ADR 0008) and the A2A agent (ADR 0009, two skills);
+  all are unauthenticated fleet-wide. The A2A agent only answers delegations and
+  makes no A2A call (`TestNoOutboundA2AClient`). Neither the MCP server nor the
+  agent has a tool or skill that places an order, reads a shopper or handles an
+  address: they hand the shopper a `continue_url` into the web storefront.
 
 ## Infrastructure wiring
 

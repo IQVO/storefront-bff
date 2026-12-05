@@ -7,10 +7,12 @@ sidebar_position: 1
 
 # Configuration
 
-`storefront-bff` has **one binary**, `cmd/api`, and it is configured only through
+`storefront-bff` has **three binaries**, `cmd/api` (the REST edge), `cmd/mcp` (the MCP server, [ADR 0008](/docs/adr/0008-mcp-surface)) and `cmd/a2a` (the A2A agent, [ADR 0009](/docs/adr/0009-a2a-agent)), and they are configured only through
 environment variables. There is no config file, no flag and no secret-manager
-integration. REST is unauthenticated fleet-wide, so there is no token or key to
-configure; the one cookie the service sets is state, not authentication.
+integration. REST is unauthenticated fleet-wide, so there is no token to
+configure; the one cookie the service sets is state, not authentication. The
+only secret is the model API key of the shopping assistant, needed only when
+`ASSISTANT_REASONER=llm` ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant)).
 
 The service has no database, no Kafka and no in-memory mode
 ([ADR 0002](/docs/adr/0002-storefront-bff-assumptions)): its whole runtime is
@@ -19,7 +21,7 @@ mandatory, and a missing or malformed one is a boot error that names it, raised
 before the listener binds.
 
 Two packages read the environment: `internal/config` (listen address, upstream
-URLs, budgets, cookie) and `cmd/api` (log level and telemetry; the telemetry
+URLs, budgets, cookie, the shopping assistant) and `cmd/api` (log level and telemetry; the telemetry
 adapter reads `ENVIRONMENT` itself). Test-only variables do not exist.
 
 ## `cmd/api`
@@ -42,6 +44,55 @@ adapter reads `ENVIRONMENT` itself). Test-only variables do not exist.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | OTLP/gRPC Collector endpoint, bare `host:port` or a full URL (a bare form becomes `http://host:port`; the variable is rewritten in place so the SDK does not log a parse error). Export is non-blocking: an absent Collector drops telemetry and never blocks boot or requests. | `cmd/api/telemetry.go`, `internal/adapters/outbound/telemetry/telemetry.go` (`normalizeEndpoint`) |
 | `SERVICE_VERSION` | `dev` | no | `service.version` resource attribute. The chart sets it to the image tag. | `cmd/api/telemetry.go` |
 | `ENVIRONMENT` | `local` | no | `deployment.environment.name` resource attribute. The chart default is `production`. | `internal/adapters/outbound/telemetry/telemetry.go` (`environment`) |
+
+### The shopping assistant (`POST /assistant/turns`)
+
+[ADR 0010](/docs/adr/0010-conversational-shopping-assistant). Every variable is optional: by default the assistant
+answers with the deterministic responder (a catalog search for the shopper's words) and needs no model.
+
+| Variable | Default | Required? | Meaning | Source |
+| --- | --- | --- | --- | --- |
+| `ASSISTANT_REASONER` | `deterministic` | no | `deterministic` (no model) or `llm` (the model answers; any model failure falls back to the deterministic answer). Anything else is a boot error naming it. Not named `*_MODE`: the chart refuses `*_MODE` variables. | `internal/config/assistant.go` (`loadAssistant`) |
+| `ANTHROPIC_API_KEY` | none | **with `llm`** | The model API key. `llm` without it is a boot error `ANTHROPIC_API_KEY is required when ASSISTANT_REASONER is llm`. Never logged; the chart reads it from an existing Secret only. | same |
+| `LLM_BASE_URL` | none | **with `llm`** | Absolute `http(s)` base URL of the model's Messages API, without user info. The binary hard-codes no host (`TestNoInOrgNetworkRoute`); the chart defaults it to the provider's public API in `llm` mode. | same, `internal/adapters/outbound/llm/anthropic` |
+| `LLM_MODEL` | `claude-sonnet-4-5` | no | The model the `llm` reasoner asks. | same |
+| `ASSISTANT_MAX_TOOL_CALLS` | `8` | no | The tool-call budget of one turn, a whole number from 1 to 32; a call past it is refused. | same |
+| `BUDGET_ASSISTANT_TURN_MS` | `25000` | no | The time budget of one turn in whole milliseconds. The model gets this minus `BUDGET_QUERY_MS`, which stays for the deterministic fallback. Non-integer or `<= 0` is a boot error. | same |
+
+Chart values: `assistant.mode` (renders `ASSISTANT_REASONER`), `assistant.maxToolCalls`, `config.budgetAssistantTurnMs`,
+`assistant.llm.model`, `assistant.llm.baseUrl` (default `https://api.anthropic.com`, rendered in `llm` mode only),
+`assistant.llm.existingSecret` and `assistant.llm.existingSecretKey` (default `ANTHROPIC_API_KEY`): the key is rendered only as
+a `secretKeyRef` to that existing Secret, never into the ConfigMap. The chart refuses `assistant.mode=llm` without
+`assistant.llm.existingSecret` or with a base URL that is not absolute, and an `assistant.maxToolCalls` off 1..32.
+
+## `cmd/mcp`
+
+`cmd/mcp` reads the same six upstream URLs and the three budgets as `cmd/api` (same names, same validation, same defaults)
+and `LOG_LEVEL` and the telemetry variables (`OTEL_SERVICE_NAME` defaults to `storefront-bff-mcp`). It reads **no** `PORT`,
+**no** `COOKIE_SECURE` and has no database, broker or auth variable. Its own variables:
+
+| Variable | Default | Required? | Meaning | Source |
+| --- | --- | --- | --- | --- |
+| `MCP_ADDR` | `:8090` | no | Listen address of the MCP server (Streamable HTTP at `/mcp` and `/`, plus `/healthz` and `/readyz`). The Helm chart keeps its port equal to `mcp.service.targetPort`. | `internal/config/mcp.go` (`LoadMCP`) |
+| `STOREFRONT_WEB_URL` | none | **yes** | Absolute `http(s)` URL of the web storefront, without user info, query or fragment: the base of the `continueUrl` that `prepare_checkout` returns. A missing or malformed value is a boot error that names it. | `internal/config/mcp.go`, `composition.ValidWebBase` |
+
+All problems of `config.LoadMCP` are reported together, like `config.Load`. In the chart the component is off by default
+(`mcp.enabled`) and `mcp.storefrontWebUrl` is required when it is on.
+
+## `cmd/a2a`
+
+`cmd/a2a` reads the same six upstream URLs and the three budgets as `cmd/api` (same names, same validation, same defaults)
+and `LOG_LEVEL` and the telemetry variables (`OTEL_SERVICE_NAME` defaults to `storefront-bff-a2a`). It reads **no** `PORT`, **no**
+`COOKIE_SECURE`, no database, broker, peer-agent or auth variable. Its own variables:
+
+| Variable | Default | Required? | Meaning | Source |
+| --- | --- | --- | --- | --- |
+| `A2A_ADDR` | `:8093` | no | Listen address of the A2A agent (JSON-RPC at `/` and `/a2a`, the card at `/.well-known/agent-card.json`, plus `/healthz` and `/readyz`). The Helm chart keeps its port equal to `a2a.service.targetPort`. | `internal/config/a2a.go` (`LoadA2A`) |
+| `A2A_AGENT_URL` | none | **yes** | Absolute `http(s)` URL, without user info, query or fragment, that the Agent Card advertises: what agent clients dial. The chart defaults it to the release's in-cluster Service DNS. | `internal/config/a2a.go` |
+| `STOREFRONT_WEB_URL` | none | **yes** | As for `cmd/mcp`: the base of the `continueUrl` that `prepare_checkout` returns. | `internal/config/a2a.go`, `composition.ValidWebBase` |
+
+All problems of `config.LoadA2A` are reported together. In the chart the component is off by default (`a2a.enabled`) and
+`a2a.storefrontWebUrl` is required when it is on.
 
 `OTEL_RESOURCE_ATTRIBUTES` is honoured by the OpenTelemetry SDK's default
 resource (`resource.Default()`), but the code does not read it.
@@ -90,7 +141,8 @@ These are constants in the source; changing them needs a code change.
   [Architecture](/docs/overview/architecture)).
 - **No auth variables.** REST is unauthenticated fleet-wide.
 - **No `*_MODE` variable.** There are no modes; the chart refuses any `*_MODE`
-  entry in `extraEnv`.
+  entry in `extraEnv`. The assistant's choice of reasoner is `ASSISTANT_REASONER`
+  for that reason.
 - **`SHUTDOWN_DRAIN_DELAY` is not read by the binary.** The chart's
   `config.shutdownDrainDelay` only sizes the pod's grace period.
 - **Chart values.** `charts/storefront-bff` maps these variables onto the pod

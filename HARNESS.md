@@ -34,6 +34,9 @@ three regulation categories: **maintainability**, **architecture fitness**,
 |---|---|---|---|---|---|
 | `make fmt-check` / `lefthook pre-commit` | maintainability | computational | pre-commit | yes (local) | seconds |
 | `lint` (golangci-lint) | maintainability | computational | pre-commit, PR | yes | seconds |
+| `guide-lint` (`scripts/harness/guide_lint.py`, `test_hook.py`) | maintainability | computational | PR | no (advisory, `continue-on-error`) | seconds |
+| `complexity` (gocyclo, gocognit, cyclop, funlen, nestif) | maintainability | computational | PR | yes | seconds |
+| `file-length` (revive file-length-limit) | maintainability | computational | PR | yes (touched files) | seconds |
 | `test` (`go test -race`) | maintainability | computational | pre-commit (fast subset), PR | yes | seconds–minutes |
 | `coverage` (90% gate) | maintainability | computational | pre-push, PR | yes | minutes |
 | `bdd` (godog/Gherkin) | behaviour | computational | pre-push, PR | yes | seconds |
@@ -44,12 +47,11 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `vuln` (govulncheck) | maintainability | computational | PR | yes | seconds |
 | `api-lint` (Spectral) | maintainability | computational | PR | yes | seconds |
 | `docs-api-drift` | maintainability | computational | PR | yes | seconds |
-| `web` (vitest/tsc/eslint) | maintainability | computational | PR | yes | minutes |
-| `helm-lint` | maintainability | computational | PR (targeting main) | yes | seconds |
-| `trivy-scan` | maintainability | computational | PR (targeting main) | yes (CRITICAL/HIGH w/ fix) | minutes |
+| `helm-lint` | maintainability | computational | PR | yes | seconds |
+| `chart-tests` (chart render/selector tests) | maintainability | computational | PR | yes | seconds |
+| `trivy-scan` | maintainability | computational | PR | yes (CRITICAL/HIGH w/ fix) | minutes |
 | `CodeQL` | maintainability | computational | PR, schedule | yes (conversation-resolution) | minutes |
-| `Scorecard` | maintainability | computational | schedule | no | minutes |
-| `drift` (deadcode, `go mod tidy -diff`, knip, coverage-quality) | maintainability | computational | weekly schedule | **no — advisory** | minutes |
+| `drift` (deadcode, `go mod tidy -diff`, coverage-quality; no knip: there is no `web/`) | maintainability | computational | weekly schedule | **no — advisory** | minutes |
 | `/code-review`, `/architecture-review`, `/domain-review` | architecture fitness / behaviour | **inferential** | invoked by hand (local-only, per user decision 2026-09-13) | no | LLM cost per invocation |
 
 **New sensors default to advisory for ~2 weeks, then auto-promote to
@@ -63,13 +65,19 @@ plan's Phase 4 risk notes.
 Every rule in `internal/architecture/fitness_test.go` corresponds to a real,
 already-lived incident, not a hypothetical:
 
+> **In this repo:** the fitness files live in `internal/architecture/`. The template bullets below that name `TestDeadLetterCallsGuardCancellation`, `TestDeadLetterShutdownSensorBites`, `TestKafkaWriterAcksSensorBites`, `TestKafkaWriterTopicNotSetTwice`, `TestKafkaWriterTopicSensorBites`, `TestOutboxRelayCapSensorFailsOnBadFixtures`, `TestOutboxRelayDeclarationDetector`, `TestOutboxRelaysPassAttemptCap` describe sensors this service does not carry (it has no matching adapter), so those tests are absent here, not skipped.
+
 - **TestHexagonalArchitecture** (6 rules) — the base ports-and-adapters
   dependency direction. Uncontroversial, but never assume it holds without
   running it: `order-management` shipped this same file for a period
   without ever wiring it into CI, and no one noticed.
 - **TestMCPAdapterDependencyRule** (conditional, only if `cmd/mcp` exists)
-  — ADR-0008: MCP servers are additive inbound adapters. Nothing may
+  — MCP servers are additive inbound adapters. Nothing may
   depend on the MCP package; it may depend only on application+domain.
+  Here the MCP surface exists (docs/adr/0008-mcp-surface.md) and the sensors
+  of `mcp_surface_fitness_test.go` add: every tool declares L1/L2/L3, no
+  shopper/address/card field and no order-completing tool, no import of the
+  REST adapter, and no protocol SDK in the application and domain layers.
 - **TestNoAuthMiddlewareReintroduced** — encodes the fleet-wide
   2026-09-11 static-bearer-auth revert. An agent "helpfully" re-adding
   auth middleware fails CI instead of shipping unreviewed.
@@ -289,7 +297,6 @@ v3 makes the guides LOAD and puts sensors INSIDE the agent loop, for Claude Code
 | Fast gate | `make check-fast` (fmt-check, vet, arch-test, tests of changed packages) | seconds | Stop hook, before "done" |
 | Guide freshness | `scripts/harness/guide_lint.py` / `make guide-lint` (CI job `guide-lint`) | CPU, ms | PR |
 | Red-sensor loop | `scripts/harness/red_issue.py` steps in scheduled jobs -> `harness:red` issue | none | weekly |
-| Advisory AI review | `.github/workflows/ai-review.yml` (needs `ANTHROPIC_API_KEY`; no-ops without it) | API spend | PR into develop |
 | Health report | `scripts/harness-health.py` (does it WORK: skills load, hooks wired, scheduled runs green) | gh calls | weekly cron |
 
 Rules live ONLY in `hook.py`; the three adapters translate events and cannot drift. The hooks block

@@ -54,7 +54,7 @@ func newRig() *rig {
 	logs := &bytes.Buffer{}
 	log := slog.New(slog.NewTextHandler(logs, nil))
 	g := usecases.NewGateway(up, composition.DefaultBudgets())
-	srv := NewServer(g, log, true, "")
+	srv := NewServer(g, log, true, "", WithAssistant(usecases.NewAssistant(g, usecases.AssistantConfig{})))
 	return &rig{server: srv, up: up, logs: logs, h: srv.Handler()}
 }
 

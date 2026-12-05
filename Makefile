@@ -27,6 +27,8 @@ COVERAGE_THRESHOLD := 90
 # not necessarily the biggest package, the one with the most branching
 # domain logic (see HARNESS.md's mutation-testing section).
 MUTATION_FAST_PKG  := ./internal/domain/composition
+# The shopping assistant's pure rules (ADR 0010) are gated the same way.
+MUTATION_FAST_PKG2 := ./internal/domain/assistant
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 
@@ -47,7 +49,7 @@ help:
 	@echo "  coverage       CI coverage command + the $(COVERAGE_THRESHOLD)% gate"
 	@echo "  integration    go test -tags=integration ./... -race -count=1"
 	@echo "                 (testcontainers boots its own Postgres/Kafka; needs only Docker; not in check)"
-	@echo "  bdd            no godog features in this repo: prints a notice, exits 0"
+	@echo "  bdd            go test ./... -run TestFeatures — godog scenarios in features/"
 	@echo "  arch-test      go test ./internal/architecture/... -v — hexagonal fitness"
 	@echo "  mutation       gremlins on $(MUTATION_FAST_PKG) — the fast blocking subset"
 	@echo "  mutation-full  gremlins on $(MUTATION_FULL_PKG) — the exhaustive scheduled run"
@@ -110,7 +112,7 @@ integration:
 	$(GO) test -tags=integration ./... -race -count=1
 
 bdd:
-	@echo "no godog features in this repo (no .feature files): nothing to run"
+	$(GO) test ./... -run TestFeatures -v
 
 arch-test:
 	$(GO) test ./internal/architecture/... -v
@@ -123,6 +125,7 @@ mutation:
 		exit 1; \
 	fi
 	$(GREMLINS) unleash $(MUTATION_FAST_PKG)
+	$(GREMLINS) unleash $(MUTATION_FAST_PKG2)
 
 mutation-full:
 	@if ! command -v $(GREMLINS) >/dev/null 2>&1; then \
@@ -137,7 +140,7 @@ vuln:
 	@if ! command -v $(GOVULNCHECK) >/dev/null 2>&1; then \
 		echo "govulncheck is not installed (or not on PATH)."; \
 		echo "Install it with:"; \
-		echo "  go install golang.org/x/vuln/cmd/govulncheck@latest"; \
+		echo "  go install golang.org/x/vuln/cmd/govulncheck@v1.10.0"; \
 		exit 1; \
 	fi
 	$(GOVULNCHECK) ./...
@@ -162,3 +165,4 @@ guide-lint: ## lint agent guides: skills load, references resolve, context budge
 
 harness-test: ## unit-test the agent hooks (pre/post/stop)
 	python3 scripts/harness/test_hook.py
+	python3 scripts/harness/test_red_issue.py

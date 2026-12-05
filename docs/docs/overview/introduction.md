@@ -25,8 +25,13 @@ the `sf_state` cookie and the body-free request log; an outbound HTTP client wit
 trace propagation; OpenTelemetry traces, one request-duration histogram and
 Go runtime metrics; a Helm chart `charts/storefront-bff` and a Dockerfile.
 
-Not built, by design: authentication (REST is unauthenticated fleet-wide), an MCP
-or A2A server, any Kafka producer or consumer (the `kafka` and `cloudevents`
+A second binary, `cmd/mcp`, is a shopper-shaped MCP server over the same use cases
+([ADR 0008](/docs/adr/0008-mcp-surface); [MCP tools](/docs/mcp/tools)), and a third, `cmd/a2a`,
+is the storefront's A2A agent with two skills ([ADR 0009](/docs/adr/0009-a2a-agent);
+[A2A agent](/docs/a2a/agent)).
+
+Not built, by design: authentication (REST, MCP and A2A are unauthenticated fleet-wide),
+any tool or skill that completes a purchase, any Kafka producer or consumer (the `kafka` and `cloudevents`
 packages are scaffold leftovers `cmd/api` never wires), any persistence.
 :::
 
@@ -76,7 +81,8 @@ packages are scaffold leftovers `cmd/api` never wires), any persistence.
    forwarded.
 2. **Delivery dates on a product page**: `POST /products/{id}/delivery-date-quotes`
    quotes one unit for a postal prefix and joins each tier's delivery charge
-   from pricing; a failing charge schedule only drops the charge.
+   from pricing; a failing charge schedule only drops the charge. A listing page
+   gets advisory dates for up to 50 items in one `POST /delivery-estimates`.
 3. **Cart**: create, read, list, add a line, change a quantity, remove a line,
    set a destination, quote and select delivery, each mapped to the cart's
    custom verbs ([ADR 0002](/docs/adr/0002-storefront-bff-assumptions)).

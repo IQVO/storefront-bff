@@ -1,0 +1,141 @@
+{{- if .Values.mcp.enabled }}
+{{- /*
+The MCP server (cmd/mcp, docs/adr/0008-mcp-surface.md): a second Deployment of the
+SAME image, started with /app/mcp. It composes the same six upstreams as the api
+through the same use cases, speaks MCP over Streamable HTTP on mcp.httpAddr and
+keeps no state: no cookie, no database, no Kafka. NO auth of any kind
+(fleet-wide revert 2026-09-11). Off by default; infra turns it on.
+*/ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "storefront-bff.mcpFullname" . }}
+  labels:
+    {{- include "storefront-bff.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: {{ .Values.mcp.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "storefront-bff.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: mcp
+  template:
+    metadata:
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "storefront-bff.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: mcp
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "storefront-bff.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: mcp
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ include "storefront-bff.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/app/mcp"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.mcp.service.targetPort }}
+              protocol: TCP
+          # The env contract is cmd/mcp (main.go, telemetry.go) and
+          # internal/config/mcp.go: exactly the variables that binary reads,
+          # and nothing else. The api ConfigMap is deliberately NOT mounted
+          # (no PORT, no COOKIE_SECURE here). cmd/mcp has no database and no
+          # broker variable, and no auth env.
+          env:
+            - name: MCP_ADDR
+              value: {{ .Values.mcp.httpAddr | quote }}
+            - name: STOREFRONT_WEB_URL
+              value: {{ .Values.mcp.storefrontWebUrl | quote }}
+            - name: PRODUCT_DISCOVERY_URL
+              value: {{ .Values.config.productDiscoveryUrl | quote }}
+            - name: DELIVERY_PROMISE_URL
+              value: {{ .Values.config.deliveryPromiseUrl | quote }}
+            - name: SHOPPING_CART_URL
+              value: {{ .Values.config.shoppingCartUrl | quote }}
+            - name: CHECKOUT_URL
+              value: {{ .Values.config.checkoutUrl | quote }}
+            - name: CUSTOMER_ORDERING_URL
+              value: {{ .Values.config.customerOrderingUrl | quote }}
+            - name: PRICING_URL
+              value: {{ .Values.config.pricingUrl | quote }}
+            {{- if ne (toString .Values.config.budgetQueryMs) "" }}
+            - name: BUDGET_QUERY_MS
+              value: {{ .Values.config.budgetQueryMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.budgetCommandMs) "" }}
+            - name: BUDGET_COMMAND_MS
+              value: {{ .Values.config.budgetCommandMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.budgetConfirmMs) "" }}
+            - name: BUDGET_CONFIRM_MS
+              value: {{ .Values.config.budgetConfirmMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.logLevel) "" }}
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            {{- end }}
+            {{- if .Values.otel.enabled }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-mcp" .Values.otel.serviceName | quote }}
+            - name: SERVICE_VERSION
+              value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+            - name: ENVIRONMENT
+              value: {{ .Values.environment | quote }}
+            {{- end }}
+            {{- range .Values.mcp.extraEnv }}
+            - {{ toYaml . | nindent 14 | trim }}
+            {{- end }}
+          # GET /healthz and GET /readyz are served by cmd/mcp.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          # The service writes nothing to disk and the root filesystem is
+          # read-only; /tmp is a small scratch volume for the runtime.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

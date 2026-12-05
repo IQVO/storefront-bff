@@ -38,6 +38,12 @@ const sidebar: SidebarsConfig = {
           label: "Delivery dates and charges for one unit of a product",
           className: "api-method post",
         },
+        {
+          type: "doc",
+          id: "api-reference/rest/estimate-deliveries",
+          label: "Advisory delivery estimates for the items of a listing page",
+          className: "api-method post",
+        },
       ],
     },
     {
@@ -190,6 +196,22 @@ const sidebar: SidebarsConfig = {
           type: "doc",
           id: "api-reference/rest/add-my-address",
           label: "Save an address for the cookie's shopper",
+          className: "api-method post",
+        },
+      ],
+    },
+    {
+      type: "category",
+      label: "Assistant",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/assistant",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/take-assistant-turn",
+          label: "Answer one turn of the shopping assistant",
           className: "api-method post",
         },
       ],
