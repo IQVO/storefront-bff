@@ -68,13 +68,16 @@ type world struct {
 	rec    *httptest.ResponseRecorder
 	agent  agentState
 	a2a    a2aState
+	model  *bddModel
 }
 
 func newWorld() *world {
 	up := &scriptedUpstream{replies: map[string]composition.Reply{}}
 	g := usecases.NewGateway(up, composition.DefaultBudgets())
-	srv := httpin.NewServer(g, slog.New(slog.NewTextHandler(io.Discard, nil)), true, "")
-	return &world{up: up, edge: srv.Handler()}
+	model := &bddModel{}
+	asst := usecases.NewAssistant(g, usecases.AssistantConfig{Reasoner: model, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	srv := httpin.NewServer(g, slog.New(slog.NewTextHandler(io.Discard, nil)), true, "", httpin.WithAssistant(asst))
+	return &world{up: up, edge: srv.Handler(), model: model}
 }
 
 func initializeScenario(sc *godog.ScenarioContext) {
@@ -89,6 +92,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	registerWave2(sc, w)
 	registerAgent(sc, w)
 	registerA2A(sc, w)
+	registerAssistant(sc, w)
 }
 
 func registerUpstream(sc *godog.ScenarioContext, w *world) {
