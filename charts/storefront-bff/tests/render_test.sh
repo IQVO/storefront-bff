@@ -2,7 +2,7 @@
 # Chart render assertions for storefront-bff: the six upstream base URLs are
 # mandatory boot config with no silent default, no *_MODE is ever rendered, the
 # pod is hardened and has room to shut down, and the env cmd/api reads
-# (internal/config/config.go) is the env the chart renders. The MCP server
+# (internal/config/config.go, assistant.go) is the env the chart renders. The MCP server
 # (cmd/mcp, ADR 0008) and the A2A agent (cmd/a2a, ADR 0009) are further,
 # default-off components, each with its own env contract, a Service that selects only
 # it and a route on the Agent Router.
@@ -25,7 +25,10 @@ for u in "${upstreams[@]}"; do base+=(--set "config.${u%%:*}=${u#*:}"); done
 everything=(--set config.cookieSecure=true --set config.budgetQueryMs=3000
   --set config.budgetCommandMs=6000 --set config.budgetConfirmMs=20000
   --set config.shutdownDrainDelay=5s --set config.logLevel=debug
-  --set autoscaling.api.enabled=true --set ingress.enabled=true --set gatewayApi.enabled=true)
+  --set autoscaling.api.enabled=true --set ingress.enabled=true --set gatewayApi.enabled=true
+  --set config.budgetAssistantTurnMs=20000 --set assistant.mode=llm --set assistant.maxToolCalls=6
+  --set assistant.llm.model=claude-sonnet-4-5 --set assistant.llm.baseUrl=https://llm.example.invalid
+  --set assistant.llm.existingSecret=storefront-bff-llm)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 command -v helm >/dev/null || fail "helm is not installed"
@@ -66,7 +69,8 @@ grep -q 'COOKIE_SECURE: "false"' <<<"$configmap" || fail "COOKIE_SECURE must def
 # the chart renders it.
 binary_env() {
   {
-    grep -ohE '(Getenv|getenv)\("[A-Z][A-Z0-9_]*"' "$repo_dir"/cmd/api/*.go "$repo_dir"/internal/config/config.go --exclude='*_test.go' | sed -E 's/.*\("//; s/"$//'
+    grep -ohE '(Getenv|getenv)\("[A-Z][A-Z0-9_]*"' "$repo_dir"/cmd/api/*.go "$repo_dir"/internal/config/config.go \
+      "$repo_dir"/internal/config/assistant.go --exclude='*_test.go' | sed -E 's/.*\("//; s/"$//'
     grep -ohE '"[A-Z][A-Z0-9_]*_(URL|MS)"' "$repo_dir"/internal/config/config.go | tr -d '"'
   } | sort -u
 }
@@ -96,7 +100,8 @@ api_vars=($(binary_env))
 full_deployment="$(helm template "$release" "$chart_dir" "${base[@]}" "${everything[@]}" --show-only templates/deployment.yaml)"
 for var in "${api_vars[@]}" PORT COOKIE_SECURE PRODUCT_DISCOVERY_URL DELIVERY_PROMISE_URL \
   SHOPPING_CART_URL CHECKOUT_URL CUSTOMER_ORDERING_URL PRICING_URL \
-  BUDGET_QUERY_MS BUDGET_COMMAND_MS BUDGET_CONFIRM_MS; do
+  BUDGET_QUERY_MS BUDGET_COMMAND_MS BUDGET_CONFIRM_MS BUDGET_ASSISTANT_TURN_MS ASSISTANT_REASONER \
+  ASSISTANT_MAX_TOOL_CALLS LLM_MODEL LLM_BASE_URL ANTHROPIC_API_KEY; do
   # (OTEL_* / SERVICE_VERSION / ENVIRONMENT render from the otel block below.)
   grep -q "name: $var\$" <<<"$full_deployment" || fail "the api Deployment does not render $var, which cmd/api reads"
 done
@@ -132,6 +137,23 @@ done
 [[ -n "$(env_value "$full_deployment" "ENVIRONMENT")" ]] || fail "ENVIRONMENT must render from .Values.environment"
 [[ "$(env_value "$full_deployment" "LOG_LEVEL")" == "debug" ]] || fail "LOG_LEVEL is not rendered from config.logLevel"
 [[ "$(env_value "$api_deployment" COOKIE_SECURE)" == "false" ]] || fail "COOKIE_SECURE must default to false in the chart"
+
+# The shopping assistant (docs/adr/0010): every value reaches the ConfigMap and the
+# env, except the API key, which is ONLY a secretKeyRef to the existing Secret.
+for kv in 'BUDGET_ASSISTANT_TURN_MS=20000' 'ASSISTANT_REASONER=llm' 'ASSISTANT_MAX_TOOL_CALLS=6' \
+  'LLM_MODEL=claude-sonnet-4-5' 'LLM_BASE_URL=https://llm.example.invalid'; do
+  [[ "$(env_value "$full_deployment" "${kv%%=*}")" == "${kv#*=}" ]] || fail "the api Deployment does not render $kv"
+  grep -q "^  ${kv%%=*}: \"${kv#*=}\"" <<<"$full_configmap" || fail "the ConfigMap does not carry $kv"
+done
+grep -A4 'name: ANTHROPIC_API_KEY$' <<<"$full_deployment" | grep -q 'secretKeyRef:' || fail "ANTHROPIC_API_KEY must come from a secretKeyRef"
+grep -A4 'name: ANTHROPIC_API_KEY$' <<<"$full_deployment" | grep -q 'name: "storefront-bff-llm"' || fail "ANTHROPIC_API_KEY must name assistant.llm.existingSecret"
+grep -A5 'name: ANTHROPIC_API_KEY$' <<<"$full_deployment" | grep -q 'key: "ANTHROPIC_API_KEY"' || fail "ANTHROPIC_API_KEY must read the key assistant.llm.existingSecretKey"
+if grep -q 'ANTHROPIC_API_KEY' <<<"$full_configmap"; then fail "the API key must never be in the ConfigMap"; fi
+# By default the assistant renders nothing (deterministic; the binary defaults apply).
+if grep -qE 'ASSISTANT_|LLM_|ANTHROPIC_API_KEY' <<<"$api_deployment$configmap"; then fail "the assistant values must be unset by default"; fi
+# A key without llm mode is still rendered (a release may stage the Secret first).
+grep -q 'name: ANTHROPIC_API_KEY$' <<<"$(helm template "$release" "$chart_dir" "${base[@]}" --set assistant.llm.existingSecret=s --show-only templates/deployment.yaml)" \
+  || fail "assistant.llm.existingSecret alone must render the key reference"
 
 # Pod hardening, probes, the image tag and shutdown room.
 for want in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'type: RuntimeDefault' 'path: /healthz' 'path: /readyz'; do
@@ -207,6 +229,20 @@ expect_refusal "a drain delay the chart cannot size" "config.shutdownDrainDelay"
 expect_refusal "a port off the container port" "config.port" "${base[@]}" --set config.port=9090
 expect_refusal "a non-numeric budget" "config.budgetQueryMs" "${base[@]}" --set config.budgetQueryMs=soon
 expect_refusal "a zero budget" "config.budgetCommandMs" "${base[@]}" --set config.budgetCommandMs=0
+expect_refusal "a zero assistant turn budget" "config.budgetAssistantTurnMs" "${base[@]}" --set config.budgetAssistantTurnMs=0
+expect_refusal "llm without the key's Secret" "assistant.llm.existingSecret" "${base[@]}" --set assistant.mode=llm
+expect_refusal "llm without a base URL" "assistant.llm.baseUrl" "${base[@]}" --set assistant.mode=llm --set assistant.llm.existingSecret=s --set assistant.llm.baseUrl=
+expect_refusal "llm with a relative base URL" "assistant.llm.baseUrl" "${base[@]}" --set assistant.mode=llm --set assistant.llm.existingSecret=s --set assistant.llm.baseUrl=/v1
+[[ "$(env_value "$(helm template "$release" "$chart_dir" "${base[@]}" --set assistant.mode=llm --set assistant.llm.existingSecret=s --show-only templates/deployment.yaml)" LLM_BASE_URL)" == "https://api.anthropic.com" ]] \
+  || fail "llm mode must render the chart's default LLM_BASE_URL"
+expect_refusal "an unknown assistant mode" "assistant.mode" "${base[@]}" --set assistant.mode=permissive
+expect_refusal "no tool call allowed" "assistant.maxToolCalls" "${base[@]}" --set assistant.maxToolCalls=0
+expect_refusal "too many tool calls" "assistant.maxToolCalls" "${base[@]}" --set assistant.maxToolCalls=33
+expect_refusal "a word for the tool calls" "assistant.maxToolCalls" "${base[@]}" --set assistant.maxToolCalls=many
+expect_refusal "the API key through extraEnv" "ANTHROPIC_API_KEY" "${base[@]}" --set 'extraEnv[0].name=ANTHROPIC_API_KEY' --set 'extraEnv[0].value=k'
+expect_refusal "the reasoner through extraEnv" "ASSISTANT_REASONER" "${base[@]}" --set 'extraEnv[0].name=ASSISTANT_REASONER' --set 'extraEnv[0].value=llm'
+helm template "$release" "$chart_dir" "${base[@]}" --set assistant.mode=deterministic --set assistant.maxToolCalls=32 >/dev/null \
+  || fail "deterministic mode with 32 tool calls must render"
 
 # The full render (ct lint's all-components values file) carries every optional
 # template together: the api and the MCP component, each with its own Deployment

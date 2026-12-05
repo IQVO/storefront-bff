@@ -59,6 +59,12 @@ ENABLE_EVERYTHING = BASE + [
     "--set", "config.budgetCommandMs=6000",
     "--set", "config.budgetConfirmMs=20000",
     "--set", "config.shutdownDrainDelay=5s",
+    "--set", "config.budgetAssistantTurnMs=20000",
+    "--set", "assistant.mode=llm",
+    "--set", "assistant.maxToolCalls=6",
+    "--set", "assistant.llm.model=claude-sonnet-4-5",
+    "--set", "assistant.llm.baseUrl=https://llm.example.invalid",
+    "--set", "assistant.llm.existingSecret=storefront-bff-llm",
 ]
 
 # The mcp component on, with its Agent Router route (the parentRef is the
@@ -106,6 +112,9 @@ API_ENV = (
     "PRODUCT_DISCOVERY_URL", "DELIVERY_PROMISE_URL", "SHOPPING_CART_URL",
     "CHECKOUT_URL", "CUSTOMER_ORDERING_URL", "PRICING_URL",
     "BUDGET_QUERY_MS", "BUDGET_COMMAND_MS", "BUDGET_CONFIRM_MS",
+    # The shopping assistant (internal/config/assistant.go, docs/adr/0010).
+    "BUDGET_ASSISTANT_TURN_MS", "ASSISTANT_REASONER", "ASSISTANT_MAX_TOOL_CALLS",
+    "LLM_MODEL", "LLM_BASE_URL", "ANTHROPIC_API_KEY",
 )
 
 
@@ -215,8 +224,13 @@ def check_components(docs: list[dict], failures: list[str], with_mcp: bool = Fal
     duplicates = sorted({n for n in api_env if api_env.count(n) > 1})
     if duplicates:
         failures.append(f"the api Deployment renders env vars twice: {duplicates}")
+    key_ref = next((e.get("valueFrom", {}).get("secretKeyRef") for e in env_of(api) if e.get("name") == "ANTHROPIC_API_KEY"), None)
+    if key_ref != {"name": "storefront-bff-llm", "key": "ANTHROPIC_API_KEY"}:
+        failures.append(f"ANTHROPIC_API_KEY must be a secretKeyRef to the existing Secret, got {key_ref!r}")
     for name, want in (("COOKIE_SECURE", "true"), ("BUDGET_QUERY_MS", "3000"),
-                       ("BUDGET_COMMAND_MS", "6000"), ("BUDGET_CONFIRM_MS", "20000")):
+                       ("BUDGET_COMMAND_MS", "6000"), ("BUDGET_CONFIRM_MS", "20000"),
+                       ("BUDGET_ASSISTANT_TURN_MS", "20000"), ("ASSISTANT_REASONER", "llm"),
+                       ("ASSISTANT_MAX_TOOL_CALLS", "6")):
         if env_value(api, name) != want:
             failures.append(f"the api Deployment renders {name}={env_value(api, name)!r}, want {want!r}")
 
@@ -302,6 +316,10 @@ def check_refusals(failures: list[str]) -> None:
         ("a port on another port than the container's", BASE + ["--set", "config.port=9090"], "config.port"),
         ("a drain delay the chart cannot size", BASE + ["--set", "config.shutdownDrainDelay=soon"], "config.shutdownDrainDelay"),
         ("a non-positive budget", BASE + ["--set", "config.budgetQueryMs=0"], "config.budgetQueryMs"),
+        ("the assistant in llm mode without the key's Secret", BASE + ["--set", "assistant.mode=llm"], "assistant.llm.existingSecret"),
+        ("an unknown assistant mode", BASE + ["--set", "assistant.mode=off"], "assistant.mode"),
+        ("an assistant tool-call budget off 1..32", BASE + ["--set", "assistant.maxToolCalls=0"], "assistant.maxToolCalls"),
+        ("the model API key through extraEnv", BASE + ["--set", "extraEnv[0].name=ANTHROPIC_API_KEY", "--set", "extraEnv[0].value=k"], "extraEnv sets ANTHROPIC_API_KEY"),
     ]
     cases += [
         ("mcp enabled without STOREFRONT_WEB_URL", BASE + ["--set", "mcp.enabled=true"], "mcp.storefrontWebUrl"),
@@ -343,10 +361,11 @@ def main() -> int:
         failures.append(f"optional templates rendered with default values: {stray}")
     dep = next(d for d in defaults if d.get("kind") == "Deployment")
     names = env_names(dep)
-    off = {"BUDGET_QUERY_MS", "BUDGET_COMMAND_MS", "BUDGET_CONFIRM_MS"}
+    off = {"BUDGET_QUERY_MS", "BUDGET_COMMAND_MS", "BUDGET_CONFIRM_MS", "BUDGET_ASSISTANT_TURN_MS", "ASSISTANT_REASONER",
+           "ASSISTANT_MAX_TOOL_CALLS", "LLM_MODEL", "LLM_BASE_URL", "ANTHROPIC_API_KEY"}
     if off & set(names):
         failures.append(f"these must be off with default values: {sorted(off & set(names))}")
-    for want in ("PORT", "COOKIE_SECURE", *[e for e in API_ENV if e.endswith("_URL")]):
+    for want in ("PORT", "COOKIE_SECURE", *[e for e in API_ENV if e.endswith("_URL") and e != "LLM_BASE_URL"]):
         if want not in names:
             failures.append(f"{want} is mandatory and must always be rendered")
     # The chart defaults COOKIE_SECURE to false (kind serves plain HTTP); the
