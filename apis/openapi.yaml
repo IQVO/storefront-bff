@@ -39,6 +39,8 @@ tags:
     description: Order history, tracking and cancellation (customer-ordering, joined with checkout totals).
   - name: Account
     description: Shopper registration, e-mail lookup and saved addresses (customer-ordering).
+  - name: Assistant
+    description: The conversational shopping assistant (ADR 0010). It reads and advises with the agent use cases and proposes cart lines the shopper confirms; it changes nothing.
 paths:
   /products:
     get:
@@ -595,6 +597,55 @@ paths:
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '503': {$ref: '#/components/responses/Problem'}
         '504': {$ref: '#/components/responses/Problem'}
+  /assistant/turns:
+    post:
+      tags: [Assistant]
+      operationId: takeAssistantTurn
+      summary: Answer one turn of the shopping assistant
+      description: >-
+        The page sends the whole conversation (the BFF stores nothing) and gets
+        the assistant's reply, the products it showed, the cart lines it
+        PROPOSES and an optional hand-off link. The assistant only reads and
+        advises through the BFF's own agent use cases (search, product, the
+        shopper's cart from the sf_state cookie, an order id the shopper
+        wrote, delivery ranking, reorder suggestion): it never changes a cart.
+        A proposal becomes a cart line only when the shopper clicks it and the
+        page calls POST /carts/{id}/lines. When the model is off or fails, the
+        deterministic responder answers (a catalog search for the shopper's
+        words) and source is deterministic; a model failure is never an error.
+        The cookie is read when present and never set. Message texts are never
+        logged. It is a safe POST: nothing is stored, so no Idempotency-Key is
+        required and one that is sent is ignored. A body that is not this
+        object (an unknown field, a wrong type, trailing data) answers 400
+        malformed-request; a transcript that breaks the rules (1 to 20
+        messages, roles shopper or assistant, texts of 1 to 2000 characters
+        that are not blank, the last one the shopper's) or a malformed
+        postalPrefix answers 422 validation-failed. The turn has its own time
+        budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default).
+      parameters:
+        - $ref: '#/components/parameters/OptionalIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AssistantTurnRequest'}
+      responses:
+        '200':
+          description: The assistant's answer to the shopper's last message. Nothing was stored and no cart was changed.
+          headers: {Idempotency-Replayed: {$ref: '#/components/headers/NeverReplayed'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AssistantTurn'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: Never answered by this operation (a key is ignored, so it is never idempotency-key-reused); declared because the fleet REST lint requires a 409 on every POST.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+        '504': {$ref: '#/components/responses/Problem'}
 components:
   parameters:
     Id:
@@ -886,6 +937,80 @@ components:
       properties:
         tier: {type: string, enum: [SAME_DAY, NEXT_DAY, TWO_DAY, STANDARD], description: Omitted when the constraint holds for the item on every tier alike.}
         code: {type: string, enum: [DESTINATION_NOT_SERVED, ITEM_QUANTITY_NOT_AVAILABLE, DELIVERY_SLA_UNAVAILABLE, NODE_CAPACITY_EXHAUSTED, PAST_ORDER_DEADLINE]}
+    AssistantTurnRequest:
+      type: object
+      required: [messages]
+      additionalProperties: false
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The conversation so far, oldest first; the last message is the shopper's.
+          items: {$ref: '#/components/schemas/AssistantMessage'}
+        postalPrefix:
+          type: string
+          pattern: '^[A-Za-z0-9]{3}$'
+          description: Optional delivery destination as a 3-character postal prefix, never an address.
+    AssistantMessage:
+      type: object
+      required: [role, text]
+      additionalProperties: false
+      properties:
+        role: {type: string, enum: [shopper, assistant]}
+        text: {type: string, minLength: 1, maxLength: 2000, description: 'Plain text; not blank, no NUL character.'}
+    AssistantTurn:
+      type: object
+      required: [turnId, reply, products, proposals, source]
+      additionalProperties: false
+      properties:
+        turnId: {type: string, description: Identifies this turn in traces (the goal id of the turn's control envelope).}
+        reply: {type: string, maxLength: 4000, description: 'Plain text, may contain line breaks; no markdown or HTML is promised.'}
+        products:
+          type: array
+          maxItems: 6
+          description: The products the turn showed, first seen first, each once.
+          items: {$ref: '#/components/schemas/AssistantProduct'}
+        proposals:
+          type: array
+          maxItems: 4
+          description: Cart lines the assistant suggests. Nothing was added; the shopper confirms each with a click.
+          items: {$ref: '#/components/schemas/CartProposal'}
+        handoff: {$ref: '#/components/schemas/AssistantHandoff'}
+        source:
+          type: string
+          enum: [model, deterministic]
+          description: model when the model answered; deterministic when the deterministic responder did (model off or failing).
+    AssistantProduct:
+      type: object
+      required: [id, title, priceMinor, currency, inStock, purchasable]
+      additionalProperties: false
+      properties:
+        id: {type: string, description: The catalogItemId.}
+        title: {type: string}
+        priceMinor: {type: integer, format: int64, description: The effective price in minor units of currency.}
+        currency: {type: string}
+        inStock: {type: boolean}
+        purchasable: {type: boolean}
+        imageUrl: {type: string}
+    CartProposal:
+      type: object
+      required: [kind, productId, title, quantity, reason]
+      additionalProperties: false
+      properties:
+        kind: {type: string, enum: [add_to_cart]}
+        productId: {type: string}
+        title: {type: string}
+        quantity: {type: integer, minimum: 1, maximum: 99}
+        reason: {type: string, maxLength: 200}
+    AssistantHandoff:
+      type: object
+      required: [kind, path]
+      additionalProperties: false
+      description: A link into the storefront the turn suggests; the page owns both pages.
+      properties:
+        kind: {type: string, enum: [view_cart, checkout]}
+        path: {type: string, enum: [/cart, /checkout]}
     OpenCheckoutRequest:
       type: object
       required: [shipToAddressId]

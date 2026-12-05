@@ -2,8 +2,10 @@
 # Deployment renders and mounted into the api container with envFrom (the
 # explicit env entries win for the same key); the Deployment's checksum/config
 # annotation rolls the pods whenever any of it changes. Every key is a variable
-# cmd/api reads (internal/config/config.go; tests/render_test.sh). There are no
-# secrets in this service's config: the six upstream base URLs are plain
+# cmd/api reads (internal/config/config.go and assistant.go; tests/render_test.sh).
+# The assistant's model API key is never here: the Deployment reads it from an
+# existing Secret (assistant.llm.existingSecret). There are no other secrets in
+# this service's config: the six upstream base URLs are plain
 # cluster addresses and the state lives in the shopper's cookie, never in a
 # database.
 apiVersion: v1
@@ -30,4 +32,19 @@ data:
   {{- end }}
   {{- if ne (toString .Values.config.budgetConfirmMs) "" }}
   BUDGET_CONFIRM_MS: {{ .Values.config.budgetConfirmMs | quote }}
+  {{- end }}
+  {{- if ne (toString .Values.config.budgetAssistantTurnMs) "" }}
+  BUDGET_ASSISTANT_TURN_MS: {{ .Values.config.budgetAssistantTurnMs | quote }}
+  {{- end }}
+  {{- if ne (toString .Values.assistant.mode) "" }}
+  ASSISTANT_REASONER: {{ .Values.assistant.mode | quote }}
+  {{- end }}
+  {{- if ne (toString .Values.assistant.maxToolCalls) "" }}
+  ASSISTANT_MAX_TOOL_CALLS: {{ .Values.assistant.maxToolCalls | quote }}
+  {{- end }}
+  {{- if ne (toString .Values.assistant.llm.model) "" }}
+  LLM_MODEL: {{ .Values.assistant.llm.model | quote }}
+  {{- end }}
+  {{- if and (eq (toString .Values.assistant.mode) "llm") (ne (toString .Values.assistant.llm.baseUrl) "") }}
+  LLM_BASE_URL: {{ .Values.assistant.llm.baseUrl | quote }}
   {{- end }}

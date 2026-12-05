@@ -119,6 +119,10 @@ config:
   budgetQueryMs: ""
   budgetCommandMs: ""
   budgetConfirmMs: ""
+  # BUDGET_ASSISTANT_TURN_MS: the time budget of one shopping-assistant turn
+  # (POST /assistant/turns, docs/adr/0010), whole milliseconds. Empty = not
+  # rendered; the binary defaults to 25000.
+  budgetAssistantTurnMs: ""
   # NOT an env var: the binary reads no SHUTDOWN_DRAIN_DELAY. This value only
   # sizes the pod grace period below (endpoint-removal headroom before the
   # listener closes). Whole seconds ("5s"), minutes ("1m") or "0".
@@ -218,6 +222,31 @@ a2a:
     requests:
       cpu: 100m
       memory: 128Mi
+
+# The shopping assistant of the api (POST /assistant/turns, docs/adr/0010). It
+# answers with the deterministic responder unless mode is llm; then it asks the
+# Anthropic Messages API and falls back to the deterministic answer on any model
+# failure. Every value empty = not rendered (the binary defaults apply).
+assistant:
+  # ASSISTANT_REASONER: deterministic (default) | llm. (The variable is not named
+  # *_MODE: the chart refuses every *_MODE variable.) llm REQUIRES
+  # assistant.llm.existingSecret; the chart names it in the failure.
+  mode: ""
+  # ASSISTANT_MAX_TOOL_CALLS: the tool-call budget of one turn, 1 to 32
+  # (binary default 8).
+  maxToolCalls: ""
+  llm:
+    # LLM_MODEL (binary default claude-sonnet-4-5).
+    model: ""
+    # LLM_BASE_URL: the Messages API's absolute http(s) base URL. Rendered only
+    # when mode is llm (the binary hard-codes no host and requires it then).
+    baseUrl: "https://api.anthropic.com"
+    # The name of an EXISTING Secret holding the API key. The chart never
+    # renders a Secret: ANTHROPIC_API_KEY is a secretKeyRef to this one, set
+    # only when the name is given.
+    existingSecret: ""
+    # The key inside that Secret.
+    existingSecretKey: "ANTHROPIC_API_KEY"
 
 # Observability (the fleet standard): OTLP traces and metrics from the api.
 # SERVICE_VERSION is the image tag (appVersion when empty); ENVIRONMENT comes

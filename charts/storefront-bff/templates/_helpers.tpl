@@ -96,7 +96,7 @@ and none of the variables the chart renders itself (the same variable is never
 set twice).
 */}}
 {{- define "storefront-bff.requireCleanExtraEnv" -}}
-{{- $owned := list "PORT" "COOKIE_SECURE" "PRODUCT_DISCOVERY_URL" "DELIVERY_PROMISE_URL" "SHOPPING_CART_URL" "CHECKOUT_URL" "CUSTOMER_ORDERING_URL" "PRICING_URL" "BUDGET_QUERY_MS" "BUDGET_COMMAND_MS" "BUDGET_CONFIRM_MS" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT" "LOG_LEVEL" -}}
+{{- $owned := list "PORT" "COOKIE_SECURE" "PRODUCT_DISCOVERY_URL" "DELIVERY_PROMISE_URL" "SHOPPING_CART_URL" "CHECKOUT_URL" "CUSTOMER_ORDERING_URL" "PRICING_URL" "BUDGET_QUERY_MS" "BUDGET_COMMAND_MS" "BUDGET_CONFIRM_MS" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT" "LOG_LEVEL" "BUDGET_ASSISTANT_TURN_MS" "ASSISTANT_REASONER" "ASSISTANT_MAX_TOOL_CALLS" "LLM_MODEL" "LLM_BASE_URL" "ANTHROPIC_API_KEY" -}}
 {{- range .Values.extraEnv -}}
 {{- $name := toString .name -}}
 {{- if hasSuffix "_MODE" $name -}}
@@ -153,7 +153,7 @@ The upstream call budgets are whole milliseconds; the binary rejects a
 non-positive or non-numeric one at boot, so the chart rejects it at render.
 */}}
 {{- define "storefront-bff.requireBudgets" -}}
-{{- range $b := list "budgetQueryMs" "budgetCommandMs" "budgetConfirmMs" -}}
+{{- range $b := list "budgetQueryMs" "budgetCommandMs" "budgetConfirmMs" "budgetAssistantTurnMs" -}}
 {{- $raw := toString (index $.Values.config $b) -}}
 {{- if ne $raw "" -}}
 {{- if not (regexMatch "^[0-9]+$" $raw) -}}
@@ -179,6 +179,33 @@ Deployment (always rendered) includes it, so a mis-set release fails
 {{- include "storefront-bff.requireHttpPort" . -}}
 {{- include "storefront-bff.requireMcp" . -}}
 {{- include "storefront-bff.requireA2a" . -}}
+{{- include "storefront-bff.requireAssistant" . -}}
+{{- end -}}
+
+{{/*
+The shopping assistant (docs/adr/0010). assistant.mode is deterministic or llm
+(ASSISTANT_REASONER); cmd/api refuses to boot in llm without ANTHROPIC_API_KEY
+or LLM_BASE_URL, so the chart refuses llm without assistant.llm.existingSecret or
+with a base URL that is not absolute (it never renders
+a Secret of its own). assistant.maxToolCalls is a whole number from 1 to 32.
+*/}}
+{{- define "storefront-bff.requireAssistant" -}}
+{{- $mode := toString .Values.assistant.mode -}}
+{{- if not (has $mode (list "" "deterministic" "llm")) -}}
+{{- fail (printf "assistant.mode is %q - want deterministic or llm." $mode) -}}
+{{- end -}}
+{{- if and (eq $mode "llm") (not .Values.assistant.llm.existingSecret) -}}
+{{- fail "assistant.mode is llm but assistant.llm.existingSecret is not set: cmd/api needs ANTHROPIC_API_KEY from an existing Secret and refuses to boot without it." -}}
+{{- end -}}
+{{- if and (eq $mode "llm") (not (regexMatch "^https?://[^/@]+" (toString .Values.assistant.llm.baseUrl))) -}}
+{{- fail "assistant.mode is llm but assistant.llm.baseUrl is not an absolute http(s) URL: cmd/api requires LLM_BASE_URL then." -}}
+{{- end -}}
+{{- $calls := toString .Values.assistant.maxToolCalls -}}
+{{- if ne $calls "" -}}
+{{- if or (not (regexMatch "^[0-9]+$" $calls)) (lt (int $calls) 1) (gt (int $calls) 32) -}}
+{{- fail (printf "assistant.maxToolCalls is %q - want a whole number from 1 to 32." $calls) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

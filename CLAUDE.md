@@ -12,6 +12,7 @@ Kafka runtime path; what it owns is composition and edge rules
 (`internal/domain/composition`, pure, standard library only). Three binaries:
 `cmd/api` (REST edge), `cmd/mcp` (shopper-shaped MCP `:8090`, ADR 0008) and `cmd/a2a` (A2A agent `:8093`,
 ADR 0009: `find_products_with_delivery` L1, `prepare_checkout` L3, no complete-checkout skill).
+`cmd/api` also serves the conversational shopping assistant `POST /assistant/turns` (ADR 0010).
 
 ## Hard rules (each one is fitness-tested or decided in an ADR)
 
@@ -57,6 +58,13 @@ ADR 0009: `find_products_with_delivery` L1, `prepare_checkout` L3, no complete-c
     address field in any tool schema; cart and checkout ids are explicit arguments, destination is a postal code.
     L1 reads, L2 `rank_delivery_options`, `suggest_reorder`, L3 `create_cart`, `update_cart`, `prepare_checkout`
     (`TestEveryMCPToolDeclaresAuthority`, `TestMCPAdapterDependencyRule`).
+12. **The shopping assistant reads and proposes, never writes** (ADR 0010): the model is offered
+    only the L1/L2 tools of `tool_registry.golden.json` plus `propose_cart_line`
+    (`TestAssistantToolsAreTheL1AndL2ToolsOfTheMCPSurface`); a cart change is a proposal the shopper
+    confirms with a click on the web page. Each turn runs under an envelope (deadline
+    `BUDGET_ASSISTANT_TURN_MS`, tool budget `ASSISTANT_MAX_TOOL_CALLS`, repeat guard); any model
+    failure falls back to the deterministic responder (`ASSISTANT_REASONER=deterministic|llm`). The
+    transcript round-trips from the client: nothing is stored and message text is never logged.
 
 ## Commands
 

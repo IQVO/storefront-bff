@@ -173,6 +173,7 @@ authentication) — there is no server-side session store.
 | `GET /products`, `GET /products/{id}`, `GET /categories` | product-discovery (+ pricing) |
 | `POST /products/{id}/delivery-date-quotes` | delivery-promise (+ pricing) |
 | `POST /delivery-estimates` (batch, up to 50 items, advisory; no Idempotency-Key needed, [ADR 0007](docs/adr/0007-batch-delivery-estimates-capacity-band-and-consolidated-tier.md)) | delivery-promise |
+| `POST /assistant/turns` (the shopping assistant: reads and proposes, never writes; no Idempotency-Key needed, [ADR 0010](docs/adr/0010-conversational-shopping-assistant.md)) | product-discovery, shopping-cart, customer-ordering, delivery-promise, pricing (reads), optionally the model API |
 | `GET /carts`, `POST /carts`, `GET /carts/{id}` | shopping-cart |
 | `POST /carts/{id}/lines`, `PATCH`/`DELETE /carts/{id}/lines/{item}` | shopping-cart |
 | `PUT /carts/{id}/destination`, `POST /carts/{id}/delivery-quotes`, `PUT /carts/{id}/delivery-selection` | shopping-cart + delivery-promise + pricing |

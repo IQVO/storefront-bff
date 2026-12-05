@@ -200,6 +200,22 @@ const sidebar: SidebarsConfig = {
         },
       ],
     },
+    {
+      type: "category",
+      label: "Assistant",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/assistant",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/take-assistant-turn",
+          label: "Answer one turn of the shopping assistant",
+          className: "api-method post",
+        },
+      ],
+    },
   ],
 };
 
