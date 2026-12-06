@@ -11,11 +11,15 @@ description: "Metrics, traces, logs, exporter variables and the dashboards and a
 `cmd/api` follows the fleet observability standard
 ([ADR 0003](/docs/adr/0003-fleet-observability-standard)): JSON logs on stdout
 correlated with traces, OTLP/gRPC traces and metrics to a Collector. The
-instruments are the ones the libraries register; the BFF defines **no custom
-metric of its own** (no business counters, no queue gauges, there is nothing to
-queue). Source: `cmd/api/telemetry.go`,
+instruments are the ones the libraries register, plus the shopping assistant's
+own ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant)): its turn counter,
+its daily token budget gauges and the OTel GenAI client metrics of the model
+adapter. There are no other business counters and no queue gauges (there is
+nothing to queue). Source: `cmd/api/telemetry.go`,
 `internal/adapters/outbound/telemetry/telemetry.go`,
-`internal/adapters/inbound/http/server.go`.
+`internal/adapters/inbound/http/server.go`,
+`internal/application/usecases/assistant*.go`,
+`internal/adapters/outbound/llm/anthropic/telemetry.go`.
 
 ## Exporter configuration
 
@@ -42,13 +46,19 @@ not rendered and the binary uses its own defaults above.
 | --- | --- | --- | --- | --- |
 | `http.server.request.duration` | histogram (float64; buckets 5 ms … 10 s) | `s` | `http.method`, `http.scheme`, `http.route` (chi route pattern, absent for unmatched routes) | `otelchimetric.NewServerRequestDuration` in `server.go` |
 | Go runtime metrics | gauges and counters | per instrument | none | `go.opentelemetry.io/contrib/instrumentation/runtime` (`runtime.Start`): goroutines, heap, GC |
+| `storefront_bff.assistant.turns` | counter (int64) | none | `source` (`model`, `deterministic`), `outcome` (`ok`, `fallback`, `error`), `reason` (`none`, `model_failed`, `timeout`, `breaker_open`, `budget_exhausted`, `deterministic_configured`) | `usecases/assistant.go` |
+| `storefront_bff.assistant.tokens_spent_today` | observable gauge (int64) | `{token}` | none | model tokens (input + output) this pod spent on the current UTC day; resets at 00:00 UTC (`usecases/assistant_budget.go`) |
+| `storefront_bff.assistant.token_budget` | observable gauge (int64) | `{token}` | none | `ASSISTANT_DAILY_TOKEN_BUDGET` of this pod; alert on `tokens_spent_today / token_budget` |
+| `gen_ai.client.token.usage` | histogram (int64; semconv buckets 1 … 67108864) | `{token}` | `gen_ai.operation.name=chat`, `gen_ai.provider.name=anthropic`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.token.type` (`input`, `output`) | one pair of records per successful Messages API call, from its `usage` object (cached input tokens count as input) (`llm/anthropic/telemetry.go`) |
+| `gen_ai.client.operation.duration` | histogram (float64; semconv buckets 10 ms … 81.92 s) | `s` | the same minus `gen_ai.token.type`; `gen_ai.response.model` only on success; `error.type` on failure (`timeout`, `http_4xx`, `http_5xx`, `breaker_open`, `transport`) | one record per Messages API call (`llm/anthropic/telemetry.go`) |
 
 Prometheus names the first one `http_server_request_duration_seconds_*` with the
 resource label `service_name` (this is what the dashboard queries). The runtime
 metric names depend on the contrib version (`go_goroutine_count` or
 `runtime_go_goroutines`); the dashboard accepts both.
 
-The edge keeps no other metric. In particular there is no per-upstream metric:
+The edge keeps no other metric. No metric carries a message text or a turn id
+(bounded label sets only). In particular there is no per-upstream metric:
 use the client spans below, or the upstream's own telemetry, to see which
 dependency is slow.
 
