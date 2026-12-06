@@ -20,6 +20,7 @@ assistant:
   mode: llm
   maxToolCalls: 6
   dailyTokenBudget: 500000
+  ratePerMinute: 30
   llm:
     model: claude-sonnet-4-5
     baseUrl: "https://llm.example.invalid"

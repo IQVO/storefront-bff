@@ -13,8 +13,11 @@ cluster rebuild. This test is the sensor for that decision. It fails if:
     Router (Envoy Gateway, warehouse-infra ADR 0015), the Kong plugins do not apply to it,
   * the A2A route (ADR 0009) does not rewrite its prefix to /, carries ANY konghq.com/* annotation or attaches to
     the Kong Gateway: A2A is served by the Agent Router too (warehouse-infra ADR 0014),
-  * the CORS plugin does not allow Idempotency-Key and If-Match, does not expose ETag, Idempotency-Replayed and
-    Mcp-Session-Id, or allows origin "*".
+  * the CORS plugin does not allow Idempotency-Key and If-Match, does not expose ETag, Idempotency-Replayed,
+    Retry-After and Mcp-Session-Id, or allows origin "*",
+  * the assistant rate limit (ADR 0011) renders while off, or, when on, is not a rate-limiting plugin
+    (minute/hour from values, limit_by ip, policy local) attached ONLY to a second HTTPRoute <release>-assistant
+    with Exact matches for the two assistant paths (same rewrite, Gateway and backend as the main route).
 
 The enabled render uses ci/all-components-values.yaml (every route on) with the three plugins switched on.
 Run: python3 charts/storefront-bff/tests/test_kong_config.py   (needs helm and PyYAML)
@@ -49,6 +52,77 @@ def render(values_file: str, extra: list[str]) -> list[dict]:
         print("FAIL: PyYAML not available; a Kong contract test must not pass vacuously", file=sys.stderr)
         raise SystemExit(1)
     return [d for d in yaml.safe_load_all(out) if d]
+
+
+ASSISTANT_PATHS = ["/api/storefront/assistant/turns", "/api/storefront/assistant/feedback"]
+
+
+def check_assistant_rate_limit(failures: list[str]) -> None:
+    """ADR 0011, the Kong half of the assistant rate limit (default off).
+
+    Off (the three plugins on, assistantRateLimit not): no rate-limiting plugin and no assistant route.
+    On: a KongPlugin <release>-assistant-rate-limit (rate-limiting, minute/hour from values, limit_by ip,
+    policy local) and an HTTPRoute <release>-assistant with an Exact match per assistant path, rewritten to the
+    path without /api/storefront, on the main route's parentRefs and backend, annotated with the three shared
+    plugins plus the rate limit; the main route never carries the rate limit.
+    """
+    off = render("all-components-values.yaml", PLUGINS_ON)
+    if any(d.get("kind") == "KongPlugin" and d.get("plugin") == "rate-limiting" for d in off):
+        failures.append("a rate-limiting KongPlugin renders while kongPlugins.assistantRateLimit is off")
+    if any(d.get("kind") == "HTTPRoute" and d["metadata"]["name"].endswith("-assistant") for d in off):
+        failures.append("the assistant HTTPRoute renders while kongPlugins.assistantRateLimit is off")
+
+    on = render("all-components-values.yaml", PLUGINS_ON + ["--set", "kongPlugins.assistantRateLimit.enabled=true"])
+    plugins = {d["metadata"]["name"]: d for d in on if d.get("kind") == "KongPlugin"}
+    routes = {d["metadata"]["name"]: d for d in on if d.get("kind") == "HTTPRoute"}
+    limit = plugins.get("storefront-bff-assistant-rate-limit")
+    if not limit:
+        failures.append(f"no KongPlugin storefront-bff-assistant-rate-limit when enabled (got {sorted(plugins)})")
+    else:
+        want = {"minute": 20, "hour": 300, "limit_by": "ip", "policy": "local"}
+        got = {k: limit.get("config", {}).get(k) for k in want}
+        if limit.get("plugin") != "rate-limiting" or got != want:
+            failures.append(f"assistant rate limit plugin is {limit.get('plugin')} {got}, want rate-limiting {want}")
+    route = routes.get("storefront-bff-assistant")
+    main = routes.get("storefront-bff")
+    if not route or not main:
+        failures.append(f"want the main and the assistant HTTPRoutes when enabled, got {sorted(routes)}")
+        return
+    shared = {"storefront-bff-cors", "storefront-bff-prometheus", "storefront-bff-opentelemetry"}
+    ann = set((route["metadata"].get("annotations") or {}).get("konghq.com/plugins", "").split(","))
+    if ann != shared | {"storefront-bff-assistant-rate-limit"}:
+        failures.append(f"assistant route plugins are {sorted(ann)}, want the shared three plus the rate limit")
+    main_ann = set((main["metadata"].get("annotations") or {}).get("konghq.com/plugins", "").split(","))
+    if main_ann != shared:
+        failures.append(f"main route plugins are {sorted(main_ann)}, want only the shared three (never the rate limit)")
+    paths = []
+    for rule in route["spec"].get("rules", []):
+        for m in rule.get("matches", []):
+            if m.get("path", {}).get("type") != "Exact":
+                failures.append(f"assistant route match {m} is not Exact: it must win over the main PathPrefix route")
+            paths.append(m.get("path", {}).get("value"))
+        rewrites = [f["urlRewrite"]["path"] for f in rule.get("filters", []) if f.get("type") == "URLRewrite"]
+        target = rule["matches"][0]["path"]["value"].removeprefix("/api/storefront")
+        if rewrites != [{"type": "ReplaceFullPath", "replaceFullPath": target}]:
+            failures.append(f"assistant route rewrite {rewrites}, want ReplaceFullPath {target} (strip /api/storefront)")
+        if rule.get("backendRefs") != main["spec"]["rules"][0].get("backendRefs"):
+            failures.append("assistant route does not send to the main route's backend")
+    if paths != ASSISTANT_PATHS:
+        failures.append(f"assistant route paths {paths}, want {ASSISTANT_PATHS}")
+    if route["spec"].get("parentRefs") != main["spec"].get("parentRefs"):
+        failures.append("assistant route is not on the main route's Gateway")
+
+    tuned = render("all-components-values.yaml", PLUGINS_ON + ["--set", "kongPlugins.assistantRateLimit.enabled=true",
+                                                               "--set", "kongPlugins.assistantRateLimit.minute=5",
+                                                               "--set", "kongPlugins.assistantRateLimit.hour=50"])
+    cfg = next((d.get("config", {}) for d in tuned if d.get("kind") == "KongPlugin" and d.get("plugin") == "rate-limiting"), {})
+    if (cfg.get("minute"), cfg.get("hour")) != (5, 50):
+        failures.append(f"assistantRateLimit.minute/hour do not reach the plugin: {cfg}")
+
+    no_gateway = render("all-components-values.yaml", PLUGINS_ON + ["--set", "kongPlugins.assistantRateLimit.enabled=true",
+                                                                    "--set", "gatewayApi.enabled=false"])
+    if any(d.get("kind") == "HTTPRoute" and d["metadata"]["name"].endswith("-assistant") for d in no_gateway):
+        failures.append("the assistant HTTPRoute renders without gatewayApi.enabled")
 
 
 def main() -> int:
@@ -134,6 +208,12 @@ def main() -> int:
             failures.append("cors plugin allows origin '*'; use the exact origin")
     if not cors:
         failures.append("the enabled render contains no cors KongPlugin")
+    for header in ("Retry-After",):
+        for p in cors:
+            if header not in p.get("config", {}).get("exposed_headers", []):
+                failures.append(f"cors plugin does not expose the {header} response header (the assistant's 429)")
+
+    check_assistant_rate_limit(failures)
 
     if failures:
         print("FAIL: storefront-bff chart Kong-config contract")
