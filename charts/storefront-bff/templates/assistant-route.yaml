@@ -2,11 +2,12 @@
 The Kong half of the assistant rate limit (docs/adr/0011). A SECOND HTTPRoute on
 the main route's Gateway with an Exact match per assistant path, so only these
 two paths carry the rate-limiting plugin; everything else stays on the main
-PathPrefix route. Precedence: the Gateway API resolves a request matching rules
-of several HTTPRoutes by the most specific match first, and an Exact path match
-outranks every PathPrefix match (HTTPRouteRule "matches" precedence, which the
-Kong Ingress Controller implements and the Gateway API conformance test
-HTTPRouteMatchingAcrossRoutes covers). Same URL rewrite as the main route:
+PathPrefix route. Precedence: the Gateway API says an Exact path match outranks
+every PathPrefix match, but this cluster's Kong runs the traditional router,
+where the Kong Ingress Controller turns both routes into regex paths with
+regex_priority 0 and the older main route wins the tie (verified live on
+2026-12-06: no rate limit until the annotation below). konghq.com/regex-priority
+puts these two exact paths ahead of the main route. Same URL rewrite as the main route:
 /api/storefront is stripped (ReplaceFullPath, because ReplacePrefixMatch is only
 valid with a PathPrefix match). Rendered only with gatewayApi.enabled and
 kongPlugins.assistantRateLimit.enabled.
@@ -20,6 +21,7 @@ metadata:
     {{- include "storefront-bff.labels" . | nindent 4 }}
   annotations:
     konghq.com/plugins: {{ include "storefront-bff.assistantRoutePlugins" . | quote }}
+    konghq.com/regex-priority: "100"
 spec:
   parentRefs:
     {{- range .Values.gatewayApi.parentRefs }}

@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-06). Records decisions D4 (rate limiting, the BFF half and the chart's Kong route) and D5 (shopper feedback) of the AI product remediation plan (`.hermes/plans/2026-12-06-ai-product-remediation.md`, warehouse-systems); D3 (the daily token budget) is recorded in the implementation notes of [ADR 0010](/docs/adr/0010-conversational-shopping-assistant) and is the third leg of the same cost control. Adds one REST route (`POST /assistant/feedback`) and a 429 to `POST /assistant/turns`; nothing in ADRs 0001 to 0010 changes. Authentication stays out (fleet rule since 2026-09-11; ADR 0010 decision 8).
+Accepted (2026-12-06). Records the assistant's rate limiting (the BFF half and the chart's Kong route) and shopper feedback, two of the remediations from the fleet's 2026-12-06 AI product assessment. The daily token budget is recorded in the implementation notes of [ADR 0010](/docs/adr/0010-conversational-shopping-assistant) and is the third leg of the same cost control. Adds one REST route (`POST /assistant/feedback`) and a 429 to `POST /assistant/turns`; nothing in ADRs 0001 to 0010 changes. Authentication stays out (fleet rule since 2026-09-11; ADR 0010 decision 8).
+
+### Implementation notes (2026-12-06)
+
+The precedence described under "Precedence relied on" did not hold on this cluster. Kong runs the traditional router, and the Kong Ingress Controller turns both HTTPRoutes into regex paths with `regex_priority` 0. The traditional router breaks that tie by creation time, so the older main route served the assistant paths and Kong applied no rate limit: 21 direct calls in one minute all reached the BFF. The assistant HTTPRoute now carries `konghq.com/regex-priority: "100"`. With it, the 21st call in a minute gets `429` with `Retry-After` from Kong. `test_kong_config.py` pins the annotation.
 
 ## Context
 
