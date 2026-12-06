@@ -69,11 +69,12 @@ type AssistantConfig struct {
 
 // Assistant is the conversational shopping assistant (docs/adr/0010).
 type Assistant struct {
-	shop   AssistantShop
-	cfg    AssistantConfig
-	newID  func() string
-	turns  metric.Int64Counter
-	tokens *tokenLedger
+	shop     AssistantShop
+	cfg      AssistantConfig
+	newID    func() string
+	turns    metric.Int64Counter
+	feedback metric.Int64Counter
+	tokens   *tokenLedger
 }
 
 // NewAssistant builds the use case over the agent use cases.
@@ -96,7 +97,7 @@ func NewAssistant(shop AssistantShop, cfg AssistantConfig) *Assistant {
 			"(none, model_failed, timeout, breaker_open, budget_exhausted, deterministic_configured)."))
 	tokens := newTokenLedger(cfg.DailyTokenBudget)
 	observeBudget(meter, tokens)
-	return &Assistant{shop: shop, cfg: cfg, newID: newTurnID, turns: turns, tokens: tokens}
+	return &Assistant{shop: shop, cfg: cfg, newID: newTurnID, turns: turns, feedback: newFeedbackCounter(meter), tokens: tokens}
 }
 
 // AssistantTurnInput is one turn as the edge received it: the transcript, the
