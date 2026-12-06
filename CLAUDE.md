@@ -74,7 +74,7 @@ make check        # fmt-check vet build lint test
 make check-all    # check + coverage (90% gate) + arch-test + bdd
 make bdd          # godog scenarios in features/ (runner: internal/bdd, scripted upstream)
 make integration  # in-process run() wiring against httptest upstream fakes (no Docker)
-make mutation     # gremlins on internal/domain/composition (CI job mutation-fast, blocking)
+make mutation     # gremlins on internal/domain/composition and internal/domain/assistant (CI job mutation-fast, blocking)
 make guide-lint   # these guides: skills load, references resolve, context budget
 ```
 

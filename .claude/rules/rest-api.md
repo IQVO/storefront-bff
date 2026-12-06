@@ -16,6 +16,7 @@ router and spec differ. Route -> use case -> upstream call:
 - `GET /products/{id}` -> `GetProduct` -> `GET /products/{id}`
 - `POST /products/{id}/delivery-date-quotes` -> `DeliveryDates` -> delivery-promise `POST /delivery-quotes` + pricing `GET /delivery-charge-schedules/current` (each tier relays the quoted window's optional `timeZone`, ADR 0005, and the optional `capacityBand` and CONSOLIDATED's `consolidationEligible`, ADR 0007)
 - `POST /delivery-estimates` -> `DeliveryEstimates` -> delivery-promise `POST /delivery-estimates` (batch of up to 50 items for a listing page, relayed unchanged; a safe POST: no Idempotency-Key, none forwarded; no `tiers`, so never CONSOLIDATED, ADR 0007)
+- `POST /assistant/turns` -> `TakeAssistantTurn` (the shopping assistant, ADR 0010: a safe POST like `/delivery-estimates`; reads the agent use cases in-process and the `sf_state` cart; the deterministic fallback searches product-discovery `GET /products`; budget `BUDGET_ASSISTANT_TURN_MS`)
 - `POST /carts` -> `CreateCart`; `GET /carts` -> `ListCarts`; `GET /carts/{id}` -> `GetCart`
 - `POST /carts/{id}/lines` -> `AddLine`; `PATCH|DELETE /carts/{id}/lines/{item}` -> `SetLineQuantity` / `RemoveLine` (`:set-quantity` / `:remove`)
 - `PUT /carts/{id}/destination` -> `SetDestination`; `POST /carts/{id}/delivery-quotes|select` -> `QuoteDelivery` / `SelectDelivery`
