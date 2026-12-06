@@ -23,7 +23,7 @@ var firstPersonForms = []string{"i ", "i've ", "i have ", "i just ", "i've just 
 var cartActionClaims = claimPhrases()
 
 func claimPhrases() []string {
-	out := make([]string, 0, len(cartActionVerbs)*len(firstPersonForms))
+	var out []string
 	for _, form := range firstPersonForms {
 		for _, verb := range cartActionVerbs {
 			out = append(out, " "+form+verb+" ")

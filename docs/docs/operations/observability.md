@@ -70,6 +70,8 @@ dependency is slow.
 | --- | --- | --- | --- |
 | Server | `otelchi.Middleware(serviceName, WithChiRoutes(r))` | route pattern (`/carts/{id}/lines`) | one per request, the access-log record carries its ids |
 | Client | `otelhttp.NewTransport` in `internal/adapters/outbound/rest/client.go` | HTTP client span per upstream call | child of the server span; carries `traceparent` to the upstream so one trace crosses the BFF hop |
+| Assistant turn | `usecases/assistant.go` | `assistant.turn` | one per `POST /assistant/turns`: `gen_ai.request.model`, `warehouse.goal.id` (the turn id), `warehouse.goal.tool_calls`, `storefront.assistant.outcome`, `storefront.assistant.reason` |
+| Assistant tool call | `usecases/assistant_invoker.go` | `execute_tool` | one per tool call the model asks for: `gen_ai.tool.name`, `warehouse.authority`; a refused call (not offered, budget spent, repeated) ends in error with the refusal. A name outside the catalogue is untrusted model text: it is recorded without control characters and cut to 64 runes ([ADR 0012](/docs/adr/0012-assistant-evaluation-suites)) |
 
 A composed route (`GET /orders/{id}`, `POST /products/{id}/delivery-date-quotes`) shows
 up as one server span with two or three client spans; a failed optional leg
@@ -88,6 +90,7 @@ wrapped so a record written with a span context carries `trace_id` and
 | `storefront-bff listening` | INFO | `addr` | listener bound |
 | `telemetry configured` | INFO | `service_name`, `otlp_endpoint` | after OTel setup |
 | `assistant feedback` | INFO | `turn_id`, `rating`, `reason` (+ `trace_id`, `span_id`) | one per accepted `POST /assistant/feedback` ([ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)); joins the turn's own log line on `turn_id` in Loki. Never any free text: the body has no such field (`TestLogHygiene_FeedbackLogsOnlyBoundedValues`) |
+| `assistant model unavailable; answered deterministically` | WARN | `turn_id`, `reason` (`deadline`, `canceled`, `empty-reply`, `reply-refused`, `failed`), `tool_calls` (+ `trace_id`, `span_id`) | the model failed and the deterministic responder answered. `reply-refused`: the reply echoed the standing prompt, relayed an instruction planted in tool data, or claimed a cart change or a purchase ([ADR 0012](/docs/adr/0012-assistant-evaluation-suites)); the refused text is never logged. The metric's `reason` stays `model_failed` |
 | `handler panic` | ERROR | `method`, `path` | a handler panicked; `path` has CR and LF stripped (`sanitizeLog`, so a crafted path cannot forge a log line); the panic value is deliberately not logged; the client gets a 500 problem |
 | `telemetry flush failed on shutdown` | WARN | `error` | flush exceeded its 5 s |
 | `storefront-bff stopped` | ERROR | `error` | boot failure or serve error; exit code 1 |
