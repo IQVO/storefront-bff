@@ -62,6 +62,7 @@ ENABLE_EVERYTHING = BASE + [
     "--set", "config.budgetAssistantTurnMs=20000",
     "--set", "assistant.mode=llm",
     "--set", "assistant.maxToolCalls=6",
+    "--set", "assistant.dailyTokenBudget=500000",
     "--set", "assistant.llm.model=claude-sonnet-4-5",
     "--set", "assistant.llm.baseUrl=https://llm.example.invalid",
     "--set", "assistant.llm.existingSecret=storefront-bff-llm",
@@ -114,7 +115,7 @@ API_ENV = (
     "BUDGET_QUERY_MS", "BUDGET_COMMAND_MS", "BUDGET_CONFIRM_MS",
     # The shopping assistant (internal/config/assistant.go, docs/adr/0010).
     "BUDGET_ASSISTANT_TURN_MS", "ASSISTANT_REASONER", "ASSISTANT_MAX_TOOL_CALLS",
-    "LLM_MODEL", "LLM_BASE_URL", "ANTHROPIC_API_KEY",
+    "ASSISTANT_DAILY_TOKEN_BUDGET", "LLM_MODEL", "LLM_BASE_URL", "ANTHROPIC_API_KEY",
 )
 
 
@@ -230,7 +231,7 @@ def check_components(docs: list[dict], failures: list[str], with_mcp: bool = Fal
     for name, want in (("COOKIE_SECURE", "true"), ("BUDGET_QUERY_MS", "3000"),
                        ("BUDGET_COMMAND_MS", "6000"), ("BUDGET_CONFIRM_MS", "20000"),
                        ("BUDGET_ASSISTANT_TURN_MS", "20000"), ("ASSISTANT_REASONER", "llm"),
-                       ("ASSISTANT_MAX_TOOL_CALLS", "6")):
+                       ("ASSISTANT_MAX_TOOL_CALLS", "6"), ("ASSISTANT_DAILY_TOKEN_BUDGET", "500000")):
         if env_value(api, name) != want:
             failures.append(f"the api Deployment renders {name}={env_value(api, name)!r}, want {want!r}")
 
@@ -319,6 +320,7 @@ def check_refusals(failures: list[str]) -> None:
         ("the assistant in llm mode without the key's Secret", BASE + ["--set", "assistant.mode=llm"], "assistant.llm.existingSecret"),
         ("an unknown assistant mode", BASE + ["--set", "assistant.mode=off"], "assistant.mode"),
         ("an assistant tool-call budget off 1..32", BASE + ["--set", "assistant.maxToolCalls=0"], "assistant.maxToolCalls"),
+        ("an assistant daily token budget under 1", BASE + ["--set", "assistant.dailyTokenBudget=0"], "assistant.dailyTokenBudget"),
         ("the model API key through extraEnv", BASE + ["--set", "extraEnv[0].name=ANTHROPIC_API_KEY", "--set", "extraEnv[0].value=k"], "extraEnv sets ANTHROPIC_API_KEY"),
     ]
     cases += [
@@ -362,7 +364,7 @@ def main() -> int:
     dep = next(d for d in defaults if d.get("kind") == "Deployment")
     names = env_names(dep)
     off = {"BUDGET_QUERY_MS", "BUDGET_COMMAND_MS", "BUDGET_CONFIRM_MS", "BUDGET_ASSISTANT_TURN_MS", "ASSISTANT_REASONER",
-           "ASSISTANT_MAX_TOOL_CALLS", "LLM_MODEL", "LLM_BASE_URL", "ANTHROPIC_API_KEY"}
+           "ASSISTANT_MAX_TOOL_CALLS", "ASSISTANT_DAILY_TOKEN_BUDGET", "LLM_MODEL", "LLM_BASE_URL", "ANTHROPIC_API_KEY"}
     if off & set(names):
         failures.append(f"these must be off with default values: {sorted(off & set(names))}")
     for want in ("PORT", "COOKIE_SECURE", *[e for e in API_ENV if e.endswith("_URL") and e != "LLM_BASE_URL"]):

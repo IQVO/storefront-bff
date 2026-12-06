@@ -96,7 +96,7 @@ and none of the variables the chart renders itself (the same variable is never
 set twice).
 */}}
 {{- define "storefront-bff.requireCleanExtraEnv" -}}
-{{- $owned := list "PORT" "COOKIE_SECURE" "PRODUCT_DISCOVERY_URL" "DELIVERY_PROMISE_URL" "SHOPPING_CART_URL" "CHECKOUT_URL" "CUSTOMER_ORDERING_URL" "PRICING_URL" "BUDGET_QUERY_MS" "BUDGET_COMMAND_MS" "BUDGET_CONFIRM_MS" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT" "LOG_LEVEL" "BUDGET_ASSISTANT_TURN_MS" "ASSISTANT_REASONER" "ASSISTANT_MAX_TOOL_CALLS" "LLM_MODEL" "LLM_BASE_URL" "ANTHROPIC_API_KEY" -}}
+{{- $owned := list "PORT" "COOKIE_SECURE" "PRODUCT_DISCOVERY_URL" "DELIVERY_PROMISE_URL" "SHOPPING_CART_URL" "CHECKOUT_URL" "CUSTOMER_ORDERING_URL" "PRICING_URL" "BUDGET_QUERY_MS" "BUDGET_COMMAND_MS" "BUDGET_CONFIRM_MS" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT" "LOG_LEVEL" "BUDGET_ASSISTANT_TURN_MS" "ASSISTANT_REASONER" "ASSISTANT_MAX_TOOL_CALLS" "ASSISTANT_DAILY_TOKEN_BUDGET" "LLM_MODEL" "LLM_BASE_URL" "ANTHROPIC_API_KEY" -}}
 {{- range .Values.extraEnv -}}
 {{- $name := toString .name -}}
 {{- if hasSuffix "_MODE" $name -}}
@@ -187,7 +187,8 @@ The shopping assistant (docs/adr/0010). assistant.mode is deterministic or llm
 (ASSISTANT_REASONER); cmd/api refuses to boot in llm without ANTHROPIC_API_KEY
 or LLM_BASE_URL, so the chart refuses llm without assistant.llm.existingSecret or
 with a base URL that is not absolute (it never renders
-a Secret of its own). assistant.maxToolCalls is a whole number from 1 to 32.
+a Secret of its own). assistant.maxToolCalls is a whole number from 1 to 32;
+assistant.dailyTokenBudget (ASSISTANT_DAILY_TOKEN_BUDGET) a whole number >= 1.
 */}}
 {{- define "storefront-bff.requireAssistant" -}}
 {{- $mode := toString .Values.assistant.mode -}}
@@ -205,6 +206,30 @@ a Secret of its own). assistant.maxToolCalls is a whole number from 1 to 32.
 {{- if or (not (regexMatch "^[0-9]+$" $calls)) (lt (int $calls) 1) (gt (int $calls) 32) -}}
 {{- fail (printf "assistant.maxToolCalls is %q - want a whole number from 1 to 32." $calls) -}}
 {{- end -}}
+{{- end -}}
+{{- $budget := .Values.assistant.dailyTokenBudget -}}
+{{- if and (kindIs "float64" $budget) (ne $budget (float64 (int64 $budget))) -}}
+{{- fail (printf "assistant.dailyTokenBudget is %v - want a whole number of tokens, at least 1." $budget) -}}
+{{- end -}}
+{{- $tokens := include "storefront-bff.dailyTokenBudget" . -}}
+{{- if ne $tokens "" -}}
+{{- if or (not (regexMatch "^[0-9]+$" $tokens)) (lt (int64 $tokens) 1) -}}
+{{- fail (printf "assistant.dailyTokenBudget is %q - want a whole number of tokens, at least 1." $tokens) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+assistant.dailyTokenBudget as the binary reads it: a values-file number is a
+float64 in helm (2000000 would print as 2e+06), so numbers render as whole
+numbers; anything else renders as given (and requireAssistant refuses it).
+*/}}
+{{- define "storefront-bff.dailyTokenBudget" -}}
+{{- $v := .Values.assistant.dailyTokenBudget -}}
+{{- if or (kindIs "float64" $v) (kindIs "int64" $v) (kindIs "int" $v) -}}
+{{- int64 $v -}}
+{{- else -}}
+{{- toString $v -}}
 {{- end -}}
 {{- end -}}
 

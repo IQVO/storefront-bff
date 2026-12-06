@@ -110,6 +110,10 @@ spec:
             - name: ASSISTANT_MAX_TOOL_CALLS
               value: {{ .Values.assistant.maxToolCalls | quote }}
             {{- end }}
+            {{- if ne (toString .Values.assistant.dailyTokenBudget) "" }}
+            - name: ASSISTANT_DAILY_TOKEN_BUDGET
+              value: {{ include "storefront-bff.dailyTokenBudget" . | quote }}
+            {{- end }}
             {{- if ne (toString .Values.assistant.llm.model) "" }}
             - name: LLM_MODEL
               value: {{ .Values.assistant.llm.model | quote }}

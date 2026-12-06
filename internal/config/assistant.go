@@ -29,13 +29,17 @@ type AssistantConfig struct {
 	BaseURL string
 	// APIKey authenticates the BFF to the model API (required for llm).
 	APIKey string
+	// DailyTokenBudget is the model tokens (input + output) one pod may spend
+	// per UTC day (ASSISTANT_DAILY_TOKEN_BUDGET, default 2000000).
+	DailyTokenBudget int64
 }
 
 const (
-	defaultAssistantModel        = "claude-sonnet-4-5"
-	defaultAssistantMaxToolCalls = 8
-	maxAssistantToolCalls        = 32
-	defaultAssistantTurnBudget   = 25 * time.Second
+	defaultAssistantModel            = "claude-sonnet-4-5"
+	defaultAssistantMaxToolCalls     = 8
+	maxAssistantToolCalls            = 32
+	defaultAssistantTurnBudget       = 25 * time.Second
+	defaultAssistantDailyTokenBudget = 2_000_000
 )
 
 // loadAssistant reads the assistant's variables. Each problem names its
@@ -64,6 +68,14 @@ func loadAssistant(getenv func(string) string) (AssistantConfig, []string) {
 			problems = append(problems, "BUDGET_ASSISTANT_TURN_MS must be a positive number of milliseconds")
 		}
 		cfg.TurnBudget = time.Duration(ms) * time.Millisecond
+	}
+	cfg.DailyTokenBudget = defaultAssistantDailyTokenBudget
+	if v := getenv("ASSISTANT_DAILY_TOKEN_BUDGET"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			problems = append(problems, "ASSISTANT_DAILY_TOKEN_BUDGET must be a whole number of tokens, at least 1")
+		}
+		cfg.DailyTokenBudget = n
 	}
 	return cfg, problems
 }

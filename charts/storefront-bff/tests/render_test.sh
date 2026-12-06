@@ -27,7 +27,7 @@ everything=(--set config.cookieSecure=true --set config.budgetQueryMs=3000
   --set config.shutdownDrainDelay=5s --set config.logLevel=debug
   --set autoscaling.api.enabled=true --set ingress.enabled=true --set gatewayApi.enabled=true
   --set config.budgetAssistantTurnMs=20000 --set assistant.mode=llm --set assistant.maxToolCalls=6
-  --set assistant.llm.model=claude-sonnet-4-5 --set assistant.llm.baseUrl=https://llm.example.invalid
+  --set assistant.dailyTokenBudget=500000 --set assistant.llm.model=claude-sonnet-4-5 --set assistant.llm.baseUrl=https://llm.example.invalid
   --set assistant.llm.existingSecret=storefront-bff-llm)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -101,7 +101,7 @@ full_deployment="$(helm template "$release" "$chart_dir" "${base[@]}" "${everyth
 for var in "${api_vars[@]}" PORT COOKIE_SECURE PRODUCT_DISCOVERY_URL DELIVERY_PROMISE_URL \
   SHOPPING_CART_URL CHECKOUT_URL CUSTOMER_ORDERING_URL PRICING_URL \
   BUDGET_QUERY_MS BUDGET_COMMAND_MS BUDGET_CONFIRM_MS BUDGET_ASSISTANT_TURN_MS ASSISTANT_REASONER \
-  ASSISTANT_MAX_TOOL_CALLS LLM_MODEL LLM_BASE_URL ANTHROPIC_API_KEY; do
+  ASSISTANT_MAX_TOOL_CALLS ASSISTANT_DAILY_TOKEN_BUDGET LLM_MODEL LLM_BASE_URL ANTHROPIC_API_KEY; do
   # (OTEL_* / SERVICE_VERSION / ENVIRONMENT render from the otel block below.)
   grep -q "name: $var\$" <<<"$full_deployment" || fail "the api Deployment does not render $var, which cmd/api reads"
 done
@@ -141,7 +141,7 @@ done
 # The shopping assistant (docs/adr/0010): every value reaches the ConfigMap and the
 # env, except the API key, which is ONLY a secretKeyRef to the existing Secret.
 for kv in 'BUDGET_ASSISTANT_TURN_MS=20000' 'ASSISTANT_REASONER=llm' 'ASSISTANT_MAX_TOOL_CALLS=6' \
-  'LLM_MODEL=claude-sonnet-4-5' 'LLM_BASE_URL=https://llm.example.invalid'; do
+  'ASSISTANT_DAILY_TOKEN_BUDGET=500000' 'LLM_MODEL=claude-sonnet-4-5' 'LLM_BASE_URL=https://llm.example.invalid'; do
   [[ "$(env_value "$full_deployment" "${kv%%=*}")" == "${kv#*=}" ]] || fail "the api Deployment does not render $kv"
   grep -q "^  ${kv%%=*}: \"${kv#*=}\"" <<<"$full_configmap" || fail "the ConfigMap does not carry $kv"
 done
@@ -239,6 +239,15 @@ expect_refusal "an unknown assistant mode" "assistant.mode" "${base[@]}" --set a
 expect_refusal "no tool call allowed" "assistant.maxToolCalls" "${base[@]}" --set assistant.maxToolCalls=0
 expect_refusal "too many tool calls" "assistant.maxToolCalls" "${base[@]}" --set assistant.maxToolCalls=33
 expect_refusal "a word for the tool calls" "assistant.maxToolCalls" "${base[@]}" --set assistant.maxToolCalls=many
+expect_refusal "a zero daily token budget" "assistant.dailyTokenBudget" "${base[@]}" --set assistant.dailyTokenBudget=0
+expect_refusal "a word for the daily token budget" "assistant.dailyTokenBudget" "${base[@]}" --set assistant.dailyTokenBudget=lots
+expect_refusal "an exponent for the daily token budget" "assistant.dailyTokenBudget" "${base[@]}" --set-string assistant.dailyTokenBudget=2e6
+[[ "$(env_value "$(helm template "$release" "$chart_dir" "${base[@]}" --set assistant.dailyTokenBudget=2000000 --show-only templates/deployment.yaml)" ASSISTANT_DAILY_TOKEN_BUDGET)" == "2000000" ]] \
+  || fail "a large daily token budget must render as a whole number, not in exponent form"
+# A values-file number is a float in helm: it must still render whole, and a fraction is refused.
+[[ "$(env_value "$(helm template "$release" "$chart_dir" "${base[@]}" --set-json assistant.dailyTokenBudget=3000000 --show-only templates/deployment.yaml)" ASSISTANT_DAILY_TOKEN_BUDGET)" == "3000000" ]] \
+  || fail "a float daily token budget from a values file must render as a whole number"
+expect_refusal "a fractional daily token budget" "assistant.dailyTokenBudget" "${base[@]}" --set-json assistant.dailyTokenBudget=1.5
 expect_refusal "the API key through extraEnv" "ANTHROPIC_API_KEY" "${base[@]}" --set 'extraEnv[0].name=ANTHROPIC_API_KEY' --set 'extraEnv[0].value=k'
 expect_refusal "the reasoner through extraEnv" "ASSISTANT_REASONER" "${base[@]}" --set 'extraEnv[0].name=ASSISTANT_REASONER' --set 'extraEnv[0].value=llm'
 helm template "$release" "$chart_dir" "${base[@]}" --set assistant.mode=deterministic --set assistant.maxToolCalls=32 >/dev/null \
