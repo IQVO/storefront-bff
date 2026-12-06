@@ -92,6 +92,11 @@ def check_assistant_rate_limit(failures: list[str]) -> None:
     ann = set((route["metadata"].get("annotations") or {}).get("konghq.com/plugins", "").split(","))
     if ann != shared | {"storefront-bff-assistant-rate-limit"}:
         failures.append(f"assistant route plugins are {sorted(ann)}, want the shared three plus the rate limit")
+    # Kong's traditional router breaks a tie between regex paths by age, so the
+    # newer assistant route must outrank the main route explicitly (ADR 0011).
+    prio = route["metadata"].get("annotations", {}).get("konghq.com/regex-priority")
+    if prio != "100":
+        failures.append(f"assistant route konghq.com/regex-priority is {prio!r}, want '100'")
     main_ann = set((main["metadata"].get("annotations") or {}).get("konghq.com/plugins", "").split(","))
     if main_ann != shared:
         failures.append(f"main route plugins are {sorted(main_ann)}, want only the shared three (never the rate limit)")
