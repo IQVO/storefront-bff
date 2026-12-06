@@ -235,6 +235,10 @@ assistant:
   # ASSISTANT_MAX_TOOL_CALLS: the tool-call budget of one turn, 1 to 32
   # (binary default 8).
   maxToolCalls: ""
+  # ASSISTANT_DAILY_TOKEN_BUDGET: the model tokens (input + output) one api pod
+  # may spend per UTC day, a whole number >= 1 (binary default 2000000). Once
+  # spent, turns are answered deterministically until 00:00 UTC.
+  dailyTokenBudget: ""
   llm:
     # LLM_MODEL (binary default claude-sonnet-4-5).
     model: ""

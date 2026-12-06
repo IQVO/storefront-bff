@@ -4,7 +4,11 @@
 // internal/application/ports, which may hold interfaces only.
 package reasoning
 
-import "github.com/IQVO/storefront-bff/internal/domain/assistant"
+import (
+	"errors"
+
+	"github.com/IQVO/storefront-bff/internal/domain/assistant"
+)
 
 // Brief is everything a Reasoner may know for one turn: the transcript the
 // page sent, the facts of the turn the use case states (destination, whether
@@ -38,7 +42,17 @@ type Reply struct {
 	Model string
 	// ToolCalls is the audit of every tool call the model asked for, in order.
 	ToolCalls []ToolCall
+	// InputTokens and OutputTokens are the model tokens the turn spent over
+	// every round, as the provider counted them. A Reasoner that fails returns
+	// what it spent before the failure, so the daily token budget counts it.
+	InputTokens  int64
+	OutputTokens int64
 }
+
+// ErrBreakerOpen is wrapped by a Reasoner's error when the model API's
+// circuit breaker refused the call without sending it: the use case labels
+// the fallback breaker_open.
+var ErrBreakerOpen = errors.New("reasoning: the model API's circuit breaker is open")
 
 // ToolCall is one audited call: the tool and "ok" or why it failed. The
 // arguments are not kept: they can carry what the shopper typed.

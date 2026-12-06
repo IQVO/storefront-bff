@@ -42,6 +42,9 @@ data:
   {{- if ne (toString .Values.assistant.maxToolCalls) "" }}
   ASSISTANT_MAX_TOOL_CALLS: {{ .Values.assistant.maxToolCalls | quote }}
   {{- end }}
+  {{- if ne (toString .Values.assistant.dailyTokenBudget) "" }}
+  ASSISTANT_DAILY_TOKEN_BUDGET: {{ include "storefront-bff.dailyTokenBudget" . | quote }}
+  {{- end }}
   {{- if ne (toString .Values.assistant.llm.model) "" }}
   LLM_MODEL: {{ .Values.assistant.llm.model | quote }}
   {{- end }}

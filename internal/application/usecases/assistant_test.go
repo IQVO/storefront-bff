@@ -152,6 +152,9 @@ func TestNewAssistantDefaults(t *testing.T) {
 	if a.modelName() != "deterministic" {
 		t.Fatalf("model name = %q", a.modelName())
 	}
+	if a.tokens.limit() != 2_000_000 {
+		t.Fatalf("daily token budget = %d", a.tokens.limit())
+	}
 }
 
 func TestReasonerFailureClasses(t *testing.T) {
