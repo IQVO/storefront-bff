@@ -1,0 +1,52 @@
+{{- /*
+The Kong half of the assistant rate limit (docs/adr/0011). A SECOND HTTPRoute on
+the main route's Gateway with an Exact match per assistant path, so only these
+two paths carry the rate-limiting plugin; everything else stays on the main
+PathPrefix route. Precedence: the Gateway API says an Exact path match outranks
+every PathPrefix match, but this cluster's Kong runs the traditional router,
+where the Kong Ingress Controller turns both routes into regex paths with
+regex_priority 0 and the older main route wins the tie (verified live on
+2026-12-06: no rate limit until the annotation below). konghq.com/regex-priority
+puts these two exact paths ahead of the main route. Same URL rewrite as the main route:
+/api/storefront is stripped (ReplaceFullPath, because ReplacePrefixMatch is only
+valid with a PathPrefix match). Rendered only with gatewayApi.enabled and
+kongPlugins.assistantRateLimit.enabled.
+*/ -}}
+{{- if and .Values.gatewayApi.enabled .Values.kongPlugins.assistantRateLimit.enabled -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "%s-assistant" (include "storefront-bff.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "storefront-bff.labels" . | nindent 4 }}
+  annotations:
+    konghq.com/plugins: {{ include "storefront-bff.assistantRoutePlugins" . | quote }}
+    konghq.com/regex-priority: "100"
+spec:
+  parentRefs:
+    {{- range .Values.gatewayApi.parentRefs }}
+    - name: {{ .name }}
+      namespace: {{ .namespace }}
+      {{- if .sectionName }}
+      sectionName: {{ .sectionName }}
+      {{- end }}
+    {{- end }}
+  rules:
+    {{- range $p := list "/assistant/turns" "/assistant/feedback" }}
+    - matches:
+        - path:
+            type: Exact
+            value: {{ printf "/api/storefront%s" $p }}
+      {{- if $.Values.gatewayApi.stripPath }}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: {{ $p }}
+      {{- end }}
+      backendRefs:
+        - name: {{ include "storefront-bff.fullname" $ }}
+          port: {{ $.Values.service.port }}
+    {{- end }}
+{{- end }}

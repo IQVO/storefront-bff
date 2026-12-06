@@ -65,6 +65,13 @@ ADR 0009: `find_products_with_delivery` L1, `prepare_checkout` L3, no complete-c
     `BUDGET_ASSISTANT_TURN_MS`, tool budget `ASSISTANT_MAX_TOOL_CALLS`, repeat guard); any model
     failure falls back to the deterministic responder (`ASSISTANT_REASONER=deterministic|llm`). The
     transcript round-trips from the client: nothing is stored and message text is never logged.
+    A daily token budget `ASSISTANT_DAILY_TOKEN_BUDGET` (default 2000000, per pod, UTC day) skips the
+    model once spent (deterministic answer, `reason=budget_exhausted`). `storefront_bff.assistant.turns`
+    carries a bounded `reason` label; the model adapter records `gen_ai.client.token.usage` and
+    `gen_ai.client.operation.duration` through its Recorder, bounded labels only.
+    Both assistant routes are rate limited per client and `POST /assistant/feedback` takes a rating
+    without free text (ADR 0011); `internal/domain/assistant` also holds the rate bucket and the
+    feedback rules, under the mutation-fast gate.
 
 ## Commands
 

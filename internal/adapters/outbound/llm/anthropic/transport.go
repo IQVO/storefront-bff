@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/IQVO/storefront-bff/internal/adapters/outbound/rest"
+	"github.com/IQVO/storefront-bff/internal/application/reasoning"
 )
 
 // Wire literals of the Messages API.
@@ -54,9 +58,28 @@ type apiResponse struct {
 	Content    []apiContent `json:"content"`
 	StopReason string       `json:"stop_reason"`
 	Model      string       `json:"model"`
+	Usage      *apiUsage    `json:"usage,omitempty"`
 	Error      *struct {
 		Type string `json:"type"`
 	} `json:"error,omitempty"`
+}
+
+// apiUsage is the Messages API's token count of one answer. Cached input
+// tokens are input tokens too: they count against the daily budget.
+type apiUsage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+}
+
+// tokens is the answer's input (cached included) and output token counts.
+func (r *apiResponse) tokens() (input, output int64) {
+	if r.Usage == nil {
+		return 0, 0
+	}
+	u := r.Usage
+	return u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens, u.OutputTokens
 }
 
 // StatusError is a non-2xx answer of the Messages API: its status and the
@@ -87,6 +110,9 @@ func (r *Reasoner) call(ctx context.Context, req apiRequest) (*apiResponse, erro
 	httpReq.Header.Set("x-api-key", r.cfg.APIKey)
 	httpReq.Header.Set("anthropic-version", apiVersion)
 	resp, err := r.cfg.HTTPClient.Do(httpReq)
+	if errors.Is(err, rest.ErrCircuitOpen) {
+		return nil, fmt.Errorf("anthropic: messages: %w: %w", reasoning.ErrBreakerOpen, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: messages: %w", err)
 	}

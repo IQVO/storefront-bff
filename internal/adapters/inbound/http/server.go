@@ -29,6 +29,7 @@ type Server struct {
 	secure      bool
 	serviceName string
 	assistant   AssistantTurns
+	limiter     AssistantLimiter
 }
 
 // NewServer builds the edge. secure sets the Secure attribute of the cookie.

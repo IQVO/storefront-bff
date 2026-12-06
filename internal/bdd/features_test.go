@@ -69,6 +69,8 @@ type world struct {
 	agent  agentState
 	a2a    a2aState
 	model  *bddModel
+	gw     *usecases.Gateway
+	asst   *usecases.Assistant
 }
 
 func newWorld() *world {
@@ -77,7 +79,7 @@ func newWorld() *world {
 	model := &bddModel{}
 	asst := usecases.NewAssistant(g, usecases.AssistantConfig{Reasoner: model, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	srv := httpin.NewServer(g, slog.New(slog.NewTextHandler(io.Discard, nil)), true, "", httpin.WithAssistant(asst))
-	return &world{up: up, edge: srv.Handler(), model: model}
+	return &world{up: up, edge: srv.Handler(), model: model, gw: g, asst: asst}
 }
 
 func initializeScenario(sc *godog.ScenarioContext) {
@@ -93,6 +95,7 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	registerAgent(sc, w)
 	registerA2A(sc, w)
 	registerAssistant(sc, w)
+	registerAssistantLimits(sc, w)
 }
 
 func registerUpstream(sc *godog.ScenarioContext, w *world) {

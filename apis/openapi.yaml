@@ -621,7 +621,11 @@ paths:
         messages, roles shopper or assistant, texts of 1 to 2000 characters
         that are not blank, the last one the shopper's) or a malformed
         postalPrefix answers 422 validation-failed. The turn has its own time
-        budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default).
+        budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default). A client over its
+        rate (ASSISTANT_RATE_PER_MINUTE requests a minute per client, keyed
+        by the first X-Forwarded-For address, else the peer address; ADR
+        0011) answers 429 rate-limited with Retry-After before the body is
+        read: a refused turn never reaches the model.
       parameters:
         - $ref: '#/components/parameters/OptionalIdempotencyKey'
       requestBody:
@@ -644,8 +648,52 @@ paths:
               schema: {$ref: '#/components/schemas/Problem'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '422': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
         '503': {$ref: '#/components/responses/Problem'}
         '504': {$ref: '#/components/responses/Problem'}
+  /assistant/feedback:
+    post:
+      tags: [Assistant]
+      operationId: recordAssistantFeedback
+      summary: Rate one turn of the shopping assistant
+      description: >-
+        The shopper rates one assistant reply up or down, with an optional
+        reason from a closed set (ADR 0011). There is no free-text field on
+        purpose: the rating is counted (storefront_bff.assistant.feedback by
+        rating and reason) and logged in one line (turn_id, rating, reason)
+        that joins the turn's own log line, and the shopper's words must
+        never reach a log or a metric. Nothing is stored and the turn id is
+        not looked up: the BFF is stateless, so any well-formed turnId is
+        accepted. It is a safe POST like takeAssistantTurn: no
+        Idempotency-Key is required and one that is sent is ignored; the
+        cookie is neither read nor set. A body that is not this object (an
+        unknown field such as a comment, a wrong type, trailing data)
+        answers 400 malformed-request; a turnId that is not the shape the
+        assistant mints, a rating other than up or down or an unknown reason
+        answers 422 validation-failed. Like POST /assistant/turns it is
+        limited per client (ASSISTANT_RATE_PER_MINUTE, 429 rate-limited with
+        Retry-After).
+      parameters:
+        - $ref: '#/components/parameters/OptionalIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AssistantFeedbackRequest'}
+      responses:
+        '202':
+          description: The rating was recorded (counted and logged). No body.
+          headers: {Idempotency-Replayed: {$ref: '#/components/headers/NeverReplayed'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: Never answered by this operation (a key is ignored, so it is never idempotency-key-reused); declared because the fleet REST lint requires a 409 on every POST.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/Problem'}
 components:
   parameters:
     Id:
@@ -704,6 +752,9 @@ components:
       description: >-
         Never set on this operation. An Idempotency-Key is ignored, so no answer is a replay. Declared because the fleet REST lint requires the header on every POST 2xx.
       schema: {type: string, enum: ["true"]}
+    RetryAfter:
+      description: Whole seconds (at least 1) until the client's next assistant request is allowed.
+      schema: {type: integer, minimum: 1}
   responses:
     Json:
       description: The upstream answer, relayed unchanged.
@@ -748,13 +799,29 @@ components:
       content:
         application/problem+json:
           schema: {$ref: '#/components/schemas/Problem'}
+    TooManyRequests:
+      description: >-
+        A 429 rate-limited problem from the edge (ADR 0011): this client sent
+        more than ASSISTANT_RATE_PER_MINUTE requests to this assistant route
+        in the last minute (each route has its own bucket per client; the
+        burst equals the rate). Nothing was done and nothing was stored;
+        retry after Retry-After seconds.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          examples:
+            rate-limited:
+              value: {type: /problems/rate-limited, title: Too many assistant requests from this client, status: 429, detail: retry after the number of seconds in Retry-After}
     Problem:
       description: >-
         An RFC 9457 problem. Upstream problems are relayed unchanged; the edge
         adds validation-failed, session-required, malformed-request,
         payload-too-large, upstream-unavailable (503), gateway-timeout (504),
         route-not-allowed (500), internal-error (500) and client-closed-request
-        (499, the caller went away). Any route also answers 404
+        (499, the caller went away); the assistant routes add rate-limited
+        (429). Any route also answers 404
         resource-not-found for a path it does not serve (or one containing
         NUL) and 405 method-not-allowed for a wrong method.
       content:
@@ -964,7 +1031,7 @@ components:
       required: [turnId, reply, products, proposals, source]
       additionalProperties: false
       properties:
-        turnId: {type: string, description: Identifies this turn in traces (the goal id of the turn's control envelope).}
+        turnId: {type: string, description: "Identifies this turn in traces and logs (the goal id of the turn's control envelope): turn- and 24 lower-case hex digits. The page sends it back to rate the turn (POST /assistant/feedback)."}
         reply: {type: string, maxLength: 4000, description: 'Plain text, may contain line breaks; no markdown or HTML is promised.'}
         products:
           type: array
@@ -1011,6 +1078,21 @@ components:
       properties:
         kind: {type: string, enum: [view_cart, checkout]}
         path: {type: string, enum: [/cart, /checkout]}
+    AssistantFeedbackRequest:
+      type: object
+      required: [turnId, rating]
+      additionalProperties: false
+      description: One shopper rating of one assistant turn. No free text, on purpose (ADR 0011).
+      properties:
+        turnId:
+          type: string
+          pattern: '^turn-[0-9a-f]{24}$'
+          description: The turnId of the AssistantTurn being rated.
+        rating: {type: string, enum: [up, down]}
+        reason:
+          type: string
+          enum: [wrong_product, wrong_price_or_delivery, unhelpful, unsafe, other]
+          description: Optional; why the reply was rated (usually with down). Absent is counted as reason none.
     OpenCheckoutRequest:
       type: object
       required: [shipToAddressId]

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/IQVO/storefront-bff/internal/application/ports"
+	"github.com/IQVO/storefront-bff/internal/application/reasoning"
 	"github.com/IQVO/storefront-bff/internal/application/views"
 	"github.com/IQVO/storefront-bff/internal/domain/assistant"
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
@@ -59,16 +61,22 @@ type AssistantConfig struct {
 	// FallbackReserve is the part of the turn budget kept for the
 	// deterministic answer when the model fails (the query budget).
 	FallbackReserve time.Duration
+	// DailyTokenBudget is the model tokens (input + output) this pod may
+	// spend per UTC day (ASSISTANT_DAILY_TOKEN_BUDGET, default 2000000); once
+	// spent, turns are answered deterministically until 00:00 UTC.
+	DailyTokenBudget int64
 	// Logger receives one line per fallback; never a message text.
 	Logger *slog.Logger
 }
 
 // Assistant is the conversational shopping assistant (docs/adr/0010).
 type Assistant struct {
-	shop  AssistantShop
-	cfg   AssistantConfig
-	newID func() string
-	turns metric.Int64Counter
+	shop     AssistantShop
+	cfg      AssistantConfig
+	newID    func() string
+	turns    metric.Int64Counter
+	feedback metric.Int64Counter
+	tokens   *tokenLedger
 }
 
 // NewAssistant builds the use case over the agent use cases.
@@ -85,9 +93,13 @@ func NewAssistant(shop AssistantShop, cfg AssistantConfig) *Assistant {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	turns, _ := otel.Meter(assistantScope).Int64Counter("storefront_bff.assistant.turns",
-		metric.WithDescription("Assistant turns answered, by source (model, deterministic) and outcome (ok, fallback, error)."))
-	return &Assistant{shop: shop, cfg: cfg, newID: newTurnID, turns: turns}
+	meter := otel.Meter(assistantScope)
+	turns, _ := meter.Int64Counter("storefront_bff.assistant.turns",
+		metric.WithDescription("Assistant turns answered, by source (model, deterministic), outcome (ok, fallback, error) and reason "+
+			"(none, model_failed, timeout, breaker_open, budget_exhausted, deterministic_configured)."))
+	tokens := newTokenLedger(cfg.DailyTokenBudget)
+	observeBudget(meter, tokens)
+	return &Assistant{shop: shop, cfg: cfg, newID: newTurnID, turns: turns, feedback: newFeedbackCounter(meter), tokens: tokens}
 }
 
 // AssistantTurnInput is one turn as the edge received it: the transcript, the
@@ -115,39 +127,81 @@ func (a *Assistant) TakeAssistantTurn(ctx context.Context, in AssistantTurnInput
 		attribute.String("warehouse.goal.id", turnID),
 	))
 	defer span.End()
-	turn, calls, outcome, err := a.answer(ctx, turnID, in)
-	span.SetAttributes(attribute.Int("warehouse.goal.tool_calls", calls), attribute.String("storefront.assistant.outcome", outcome))
-	source := turn.Source
+	res, err := a.answer(ctx, turnID, in)
+	span.SetAttributes(attribute.Int("warehouse.goal.tool_calls", res.calls), attribute.String("storefront.assistant.outcome", res.outcome),
+		attribute.String("storefront.assistant.reason", res.reason))
+	source := res.turn.Source
 	if err != nil {
 		source = views.SourceDeterministic
 		span.SetStatus(codes.Error, "assistant turn failed")
 	}
-	a.turns.Add(ctx, 1, metric.WithAttributes(attribute.String("source", source), attribute.String("outcome", outcome)))
-	return turn, err
+	a.turns.Add(ctx, 1, metric.WithAttributes(attribute.String("source", source), attribute.String("outcome", res.outcome),
+		attribute.String("reason", res.reason)))
+	return res.turn, err
 }
 
-// answer asks the model when one is configured and falls back to the
-// deterministic responder on any model failure.
-func (a *Assistant) answer(ctx context.Context, turnID string, in AssistantTurnInput) (views.AssistantTurn, int, string, error) {
-	outcome := "ok"
-	calls := 0
-	if a.cfg.Reasoner != nil {
-		turn, used, err := a.converse(ctx, turnID, in)
-		if err == nil {
-			return turn, used, outcome, nil
-		}
-		calls, outcome = used, "fallback"
-		a.cfg.Logger.WarnContext(ctx, "assistant model unavailable; answered deterministically",
-			"turn_id", turnID, "reason", reasonerFailure(err), "tool_calls", used)
+// turnResult is how a turn ended: the answer, the tool calls the model made,
+// the outcome (ok, fallback, error) and the reason label.
+type turnResult struct {
+	turn    views.AssistantTurn
+	calls   int
+	outcome string
+	reason  string
+}
+
+// answer asks the model when one is configured and the daily token budget
+// allows, and falls back to the deterministic responder otherwise or on any
+// model failure.
+func (a *Assistant) answer(ctx context.Context, turnID string, in AssistantTurnInput) (turnResult, error) {
+	res := turnResult{outcome: "ok", reason: a.modelGate()}
+	if res.reason == ReasonNone && a.tryModel(ctx, turnID, in, &res) {
+		return res, nil
+	}
+	if res.reason == ReasonBudgetExhausted {
+		res.outcome = "fallback"
+		a.cfg.Logger.WarnContext(ctx, "assistant daily token budget exhausted; answered deterministically",
+			"turn_id", turnID, "reason", ReasonBudgetExhausted)
 	}
 	turn, err := a.deterministic(ctx, turnID, in)
+	res.turn = turn
 	if err != nil {
-		return turn, calls, "error", err
+		res.outcome = "error"
+		return res, err
 	}
-	return turn, calls, outcome, nil
+	return res, nil
+}
+
+// modelGate is ReasonNone when the model may answer, else why it may not.
+func (a *Assistant) modelGate() string {
+	if a.cfg.Reasoner == nil {
+		return ReasonDeterministicConfigured
+	}
+	if !a.tokens.allow() {
+		return ReasonBudgetExhausted
+	}
+	return ReasonNone
+}
+
+// tryModel runs the model; on failure it records the fallback in res and
+// reports false.
+func (a *Assistant) tryModel(ctx context.Context, turnID string, in AssistantTurnInput, res *turnResult) bool {
+	turn, used, err := a.converse(ctx, turnID, in)
+	res.calls = used
+	if err == nil {
+		res.turn = turn
+		return true
+	}
+	res.outcome, res.reason = "fallback", fallbackReason(err)
+	a.cfg.Logger.WarnContext(ctx, "assistant model unavailable; answered deterministically",
+		"turn_id", turnID, "reason", reasonerFailure(err), "tool_calls", used)
+	return false
 }
 
 var errEmptyReply = errors.New("the model answered no text")
+
+// errCartActionClaim refuses a reply claiming a cart change or a purchase the
+// assistant cannot make (docs/adr/0012).
+var errCartActionClaim = fmt.Errorf("%w: it claims a cart change or a purchase", reasoning.ErrReplyRefused)
 
 // converse runs the model under the turn budget minus the fallback reserve.
 func (a *Assistant) converse(ctx context.Context, turnID string, in AssistantTurnInput) (views.AssistantTurn, int, error) {
@@ -155,6 +209,7 @@ func (a *Assistant) converse(ctx context.Context, turnID string, in AssistantTur
 	defer cancel()
 	inv := newTurnInvoker(a.shop, in, a.cfg.MaxToolCalls)
 	reply, err := a.cfg.Reasoner.Converse(rctx, a.brief(turnID, in), inv)
+	a.tokens.spend(reply.InputTokens + reply.OutputTokens)
 	used := inv.used()
 	if err != nil {
 		return views.AssistantTurn{}, used, err
@@ -162,6 +217,9 @@ func (a *Assistant) converse(ctx context.Context, turnID string, in AssistantTur
 	text := strings.TrimSpace(reply.Text)
 	if text == "" {
 		return views.AssistantTurn{}, used, errEmptyReply
+	}
+	if assistant.ClaimsCartAction(text) {
+		return views.AssistantTurn{}, used, errCartActionClaim
 	}
 	return inv.turn(turnID, cutRunes(text, maxReplyRunes), views.SourceModel), used, nil
 }
@@ -206,6 +264,9 @@ func reasonerFailure(err error) string {
 	}
 	if errors.Is(err, errEmptyReply) {
 		return "empty-reply"
+	}
+	if errors.Is(err, reasoning.ErrReplyRefused) {
+		return "reply-refused"
 	}
 	return "failed"
 }

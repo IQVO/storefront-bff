@@ -107,24 +107,30 @@ type scriptedReasoner struct {
 	hang    bool
 	brief   reasoning.Brief
 	results []toolResult
+	// in and out are the tokens every Converse reports (also on failure).
+	in, out int64
+	calls   int
 }
 
 var _ ports.Reasoner = (*scriptedReasoner)(nil)
 
 func (s *scriptedReasoner) Converse(ctx context.Context, b reasoning.Brief, inv ports.ToolInvoker) (reasoning.Reply, error) {
 	s.brief = b
+	s.calls++
 	for _, st := range s.steps {
 		out, err := inv.Invoke(ctx, st.tool, st.args)
 		s.results = append(s.results, toolResult{out: out, err: err})
 	}
+	spent := reasoning.Reply{InputTokens: s.in, OutputTokens: s.out}
 	if s.hang {
 		<-ctx.Done()
-		return reasoning.Reply{}, ctx.Err()
+		return spent, ctx.Err()
 	}
 	if s.err != nil {
-		return reasoning.Reply{}, s.err
+		return spent, s.err
 	}
-	return reasoning.Reply{Text: s.reply, Model: "scripted"}, nil
+	spent.Text, spent.Model = s.reply, "scripted"
+	return spent, nil
 }
 
 func say(texts ...string) []assistant.Message {

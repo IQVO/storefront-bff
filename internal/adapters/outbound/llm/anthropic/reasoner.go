@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
 
 	"github.com/IQVO/storefront-bff/internal/adapters/outbound/rest"
 	"github.com/IQVO/storefront-bff/internal/application/ports"
@@ -51,6 +52,9 @@ type Config struct {
 	// HTTPClient defaults to an otelhttp transport over the BFF's per-host
 	// circuit breaker (internal/adapters/outbound/rest).
 	HTTPClient *http.Client
+	// Recorder receives the GenAI client metrics of every request; it
+	// defaults to the OTel recorder over the global MeterProvider.
+	Recorder Recorder
 }
 
 // Reasoner implements ports.Reasoner over the Anthropic Messages API.
@@ -85,10 +89,18 @@ func New(cfg Config) (*Reasoner, error) {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 	}
+	if cfg.Recorder == nil {
+		rec, err := NewMeterRecorder(otel.Meter(meterScope))
+		if err != nil {
+			return nil, err
+		}
+		cfg.Recorder = rec
+	}
 	return &Reasoner{cfg: cfg}, nil
 }
 
-// Model is the configured model name.
+// Model is the resolved model name: the configured one or the default, never
+// empty (cmd/api logs it at boot).
 func (r *Reasoner) Model() string { return r.cfg.Model }
 
 // Converse runs the tool-use loop for one turn and returns the model's reply.
@@ -101,15 +113,21 @@ func (r *Reasoner) Converse(ctx context.Context, brief reasoning.Brief, tools po
 		if round == r.cfg.MaxRounds {
 			req.ToolChoice = map[string]any{"type": "none"}
 		}
-		resp, err := r.call(ctx, req)
+		resp, err := r.timedCall(ctx, req)
 		if err != nil {
 			return reply, err
 		}
+		in, out := resp.tokens()
+		reply.InputTokens += in
+		reply.OutputTokens += out
 		if resp.Model != "" {
 			reply.Model = resp.Model
 		}
 		uses := toolUses(resp.Content)
 		if len(uses) == 0 {
+			if err := screenReply(textOf(resp.Content)); err != nil {
+				return reply, err // the refused text is dropped; the tokens still count
+			}
 			reply.Text = textOf(resp.Content)
 			return reply, nil
 		}

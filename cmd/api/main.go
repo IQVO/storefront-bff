@@ -10,7 +10,9 @@
 //
 // The shopping assistant (POST /assistant/turns, docs/adr/0010) reads
 // ASSISTANT_REASONER, ASSISTANT_MAX_TOOL_CALLS, BUDGET_ASSISTANT_TURN_MS,
-// LLM_MODEL, LLM_BASE_URL and ANTHROPIC_API_KEY (internal/config/assistant.go).
+// LLM_MODEL, LLM_BASE_URL and ANTHROPIC_API_KEY (internal/config/assistant.go);
+// ASSISTANT_RATE_PER_MINUTE limits it and POST /assistant/feedback per client
+// (docs/adr/0011).
 package main
 
 import (
@@ -89,7 +91,8 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		return err
 	}
 	srv := &http.Server{
-		Handler:           inbound.NewServer(gw, log, cfg.CookieSecure, tel.serviceName, inbound.WithAssistant(asst)).Handler(),
+		Handler: inbound.NewServer(gw, log, cfg.CookieSecure, tel.serviceName, inbound.WithAssistant(asst),
+			inbound.WithAssistantRateLimit(usecases.NewAssistantRateLimiter(cfg.Assistant.RatePerMinute))).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		IdleTimeout:       60 * time.Second,
