@@ -55,7 +55,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "storefront-bff.fullname" . }}
-          # The env contract is internal/config/config.go (cmd/api passes
+          # The env contract is internal/config/config.go and assistant.go (cmd/api passes
           # os.Getenv to config.Load; nothing else reads the environment).
           # A value with a dedicated chart key is rendered here, never through
           # extraEnv. There is no database DSN and no broker variable: the BFF
@@ -95,6 +95,36 @@ spec:
             {{- if ne (toString .Values.config.budgetConfirmMs) "" }}
             - name: BUDGET_CONFIRM_MS
               value: {{ .Values.config.budgetConfirmMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.config.budgetAssistantTurnMs) "" }}
+            # The shopping assistant (docs/adr/0010): turn budget, reasoner,
+            # tool-call budget, model and API base URL; all optional.
+            - name: BUDGET_ASSISTANT_TURN_MS
+              value: {{ .Values.config.budgetAssistantTurnMs | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.assistant.mode) "" }}
+            - name: ASSISTANT_REASONER
+              value: {{ .Values.assistant.mode | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.assistant.maxToolCalls) "" }}
+            - name: ASSISTANT_MAX_TOOL_CALLS
+              value: {{ .Values.assistant.maxToolCalls | quote }}
+            {{- end }}
+            {{- if ne (toString .Values.assistant.llm.model) "" }}
+            - name: LLM_MODEL
+              value: {{ .Values.assistant.llm.model | quote }}
+            {{- end }}
+            {{- if and (eq (toString .Values.assistant.mode) "llm") (ne (toString .Values.assistant.llm.baseUrl) "") }}
+            - name: LLM_BASE_URL
+              value: {{ .Values.assistant.llm.baseUrl | quote }}
+            {{- end }}
+            {{- if .Values.assistant.llm.existingSecret }}
+            # The model API key, from an existing Secret (never rendered here).
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.assistant.llm.existingSecret | quote }}
+                  key: {{ .Values.assistant.llm.existingSecretKey | default "ANTHROPIC_API_KEY" | quote }}
             {{- end }}
             {{- if ne (toString .Values.config.logLevel) "" }}
             - name: LOG_LEVEL

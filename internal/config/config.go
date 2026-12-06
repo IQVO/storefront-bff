@@ -26,6 +26,8 @@ type Config struct {
 	Upstreams    map[composition.Service]string
 	Budgets      composition.Budgets
 	CookieSecure bool
+	// Assistant configures POST /assistant/turns (internal/config/assistant.go).
+	Assistant AssistantConfig
 }
 
 // Load reads and validates the environment. Every missing upstream URL is
@@ -37,6 +39,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	var problems []string
 	cfg.Upstreams, cfg.Budgets, problems = loadShared(getenv)
+	var assistantProblems []string
+	cfg.Assistant, assistantProblems = loadAssistant(getenv)
+	problems = append(problems, assistantProblems...)
 	if v := getenv("COOKIE_SECURE"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {

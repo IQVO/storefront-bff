@@ -27,6 +27,8 @@ COVERAGE_THRESHOLD := 90
 # not necessarily the biggest package, the one with the most branching
 # domain logic (see HARNESS.md's mutation-testing section).
 MUTATION_FAST_PKG  := ./internal/domain/composition
+# The shopping assistant's pure rules (ADR 0010) are gated the same way.
+MUTATION_FAST_PKG2 := ./internal/domain/assistant
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 
@@ -123,6 +125,7 @@ mutation:
 		exit 1; \
 	fi
 	$(GREMLINS) unleash $(MUTATION_FAST_PKG)
+	$(GREMLINS) unleash $(MUTATION_FAST_PKG2)
 
 mutation-full:
 	@if ! command -v $(GREMLINS) >/dev/null 2>&1; then \

@@ -28,14 +28,19 @@ type Server struct {
 	log         *slog.Logger
 	secure      bool
 	serviceName string
+	assistant   AssistantTurns
 }
 
 // NewServer builds the edge. secure sets the Secure attribute of the cookie.
-func NewServer(g *usecases.Gateway, log *slog.Logger, secure bool, serviceName string) *Server {
+func NewServer(g *usecases.Gateway, log *slog.Logger, secure bool, serviceName string, opts ...Option) *Server {
 	if serviceName == "" {
 		serviceName = "storefront-bff"
 	}
-	return &Server{g: g, log: log, secure: secure, serviceName: serviceName}
+	s := &Server{g: g, log: log, secure: secure, serviceName: serviceName}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Handler returns the full router, including /healthz and /readyz.
@@ -76,6 +81,7 @@ func (s *Server) router() chi.Router {
 	s.cartRoutes(r)
 	s.checkoutRoutes(r)
 	s.accountRoutes(r)
+	s.assistantRoutes(r)
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { writeProblem(w, pNotFound, "") })
 	r.MethodNotAllowed(methodNotAllowedFor(r))
 	return r

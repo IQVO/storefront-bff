@@ -40,3 +40,4 @@ kafka/cloudevents packages stay unused; see docs/adr/0002).
 - `OpenCheckout`, `GetCheckout`, `ConfirmCheckout` — relay checkout; confirm refuses card data.
 - `ListOrders`, `GetOrder`, `CancelOrder` — customer-ordering; `GetOrder` joins tracking and checkout totals.
 - `RegisterShopper`, `Login`, `Me`, `AddAddress` — customer-ordering shopper routes (NG1-NG3).
+- `TakeAssistantTurn` — the conversational shopping assistant (ADR 0010): L1/L2 tools only, proposals instead of cart writes, deterministic fallback; its pure rules (transcript, tool catalogue, envelope, basket, responder) live in `internal/domain/assistant`.

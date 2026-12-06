@@ -70,6 +70,7 @@ the call the BFF actually makes (see [Integration](/docs/ecosystem/integration))
 | 21 | `Login` (`shoppers.go`) | `POST /sessions` | `{email}` | strict body; e-mail 1 to 254 characters; no password, no authentication | customer-ordering `GET /shoppers?email=`, query; stores `shopperId` in the cookie | none |
 | 22 | `Me` (`shoppers.go`) | `GET /me` | none | shopper required in the cookie (`session-required`) | customer-ordering `GET /shoppers/{id}`, query | none |
 | 23 | `AddAddress` (`shoppers.go`) | `POST /me/addresses` | address body | shopper required in the cookie; address passed through, not stored or logged | customer-ordering `POST /shoppers/{id}/addresses`, command | none |
+| 24 | `TakeAssistantTurn` (`assistant*.go`) | `POST /assistant/turns` | `{messages: [{role, text}], postalPrefix?}`, the cookie state | strict body (400); 1 to 20 messages, roles `shopper` or `assistant`, texts of 1 to 2000 characters, not blank, the last the shopper's; `postalPrefix` exactly three letters or digits (422); the model only gets the L1/L2 tools plus `propose_cart_line` inside a per-turn envelope (deadline, tool-call budget, repeat guard) ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant)) | the agent use cases in-process (reads only); the deterministic fallback is product-discovery `GET /products`, query; turn budget `BUDGET_ASSISTANT_TURN_MS` | none |
 
 The two composed reads (4 and 18) use the query budget although 4 is a `POST`;
 use case 21 is a read that the page treats as a sign-in.

@@ -197,6 +197,8 @@ jobs:
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
       - name: Mutation testing (fast subset — composition aggregate)
         run: gremlins unleash ./internal/domain/composition
+      - name: Mutation testing (fast subset — assistant rules, ADR 0010)
+        run: gremlins unleash ./internal/domain/assistant
 
   mutation:
     runs-on: ubuntu-latest

@@ -35,9 +35,11 @@ func TestEveryRouteMapsToItsUpstreamCall(t *testing.T) {
 		{"POST", "/sessions", `{"email":"a@example.test"}`, "GET /shoppers"},
 		{"GET", "/me", "", "GET /shoppers/s1"},
 		{"POST", "/me/addresses", `{"line1":"1 Test Way"}`, "POST /shoppers/s1/addresses"},
+		{"POST", "/assistant/turns", `{"messages":[{"role":"shopper","text":"a steel kettle"}]}`, "GET /products"},
 	}
 	for _, c := range cases {
 		g := newRig()
+		g.up.replies["GET /products"] = reply(200, `{"items":[]}`)
 		for _, prefix := range []string{"", BasePath} {
 			rec := g.do(c.method, prefix+c.target, c.body, stateCookie)
 			if rec.Code != 200 {
