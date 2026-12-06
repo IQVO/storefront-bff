@@ -110,13 +110,20 @@ func TestAssistantTelemetry(t *testing.T) {
 	if err := reader.Collect(context.Background(), &rm); err != nil {
 		t.Fatal(err)
 	}
-	m := rm.ScopeMetrics[0].Metrics[0]
+	var m metricdata.Metrics
+	for _, got := range rm.ScopeMetrics[0].Metrics {
+		if got.Name == "storefront_bff.assistant.turns" {
+			m = got
+		}
+	}
 	point := m.Data.(metricdata.Sum[int64]).DataPoints[0]
 	src, _ := point.Attributes.Value("source")
 	out, _ := point.Attributes.Value("outcome")
-	if m.Name != "storefront_bff.assistant.turns" || point.Value != 1 || src.AsString() != "model" || out.AsString() != "ok" {
+	reason, _ := point.Attributes.Value("reason")
+	if point.Value != 1 || src.AsString() != "model" || out.AsString() != "ok" || reason.AsString() != "none" || point.Attributes.Len() != 3 {
 		t.Fatalf("metric = %+v", m)
 	}
+	expectAttrs(t, attrs["assistant.turn"], map[attribute.Key]string{"storefront.assistant.reason": "none"})
 }
 
 func spanAttributes(spans tracetest.SpanStubs) map[string]map[attribute.Key]string {

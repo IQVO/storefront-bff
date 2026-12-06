@@ -21,6 +21,8 @@ type bddModel struct {
 	reply   string
 	fail    bool
 	results map[string][]error
+	// asked counts the turns that reached the model.
+	asked int
 }
 
 type bddCall struct {
@@ -31,6 +33,7 @@ type bddCall struct {
 var errModelOff = errors.New("the model is off")
 
 func (m *bddModel) Converse(ctx context.Context, _ reasoning.Brief, inv ports.ToolInvoker) (reasoning.Reply, error) {
+	m.asked++
 	m.results = map[string][]error{}
 	for _, c := range m.calls {
 		_, err := inv.Invoke(ctx, c.tool, c.args)

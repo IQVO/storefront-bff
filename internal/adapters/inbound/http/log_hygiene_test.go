@@ -2,11 +2,15 @@ package http
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/IQVO/storefront-bff/internal/application/usecases"
+	"github.com/IQVO/storefront-bff/internal/domain/composition"
 )
 
 // lhForged is a request-derived value that tries to start a forged log line.
@@ -57,4 +61,31 @@ func TestLogHygiene_PanicIsLoggedOnOneLine(t *testing.T) {
 	r.Method = "POST" + lhForged
 	recoverPanic(slog.Default())(boom).ServeHTTP(httptest.NewRecorder(), r)
 	lhAssertOneLine(t, *values, "a handler panic")
+}
+
+// Feedback (docs/adr/0011) logs ONE line with the turn id, the rating and the
+// reason label only; a body that tries to smuggle free text is refused before
+// the use case and its text reaches no log line.
+func TestLogHygiene_FeedbackLogsOnlyBoundedValues(t *testing.T) {
+	values := lhRecordLogs(t)
+	g := usecases.NewGateway(&stubUp{}, composition.DefaultBudgets())
+	asst := usecases.NewAssistant(g, usecases.AssistantConfig{Logger: slog.Default()})
+	h := NewServer(g, slog.New(slog.NewTextHandler(io.Discard, nil)), true, "", WithAssistant(asst)).Handler()
+	if rec := post(h, "/assistant/feedback", goodFeedback, nil); rec.Code != 202 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	lhAssertOneLine(t, *values, "assistant feedback")
+	if strings.Join(*values, "|") != "turn-0123456789abcdef01234567|down|wrong_product" {
+		t.Fatalf("feedback logged %q, want exactly turn_id, rating, reason", *values)
+	}
+	*values = nil
+	free := `{"turnId":"turn-0123456789abcdef01234567","rating":"down","comment":"my-secret-phrase ` + strings.ReplaceAll(lhForged, "\r\n", `\r\n`) + `"}`
+	if rec := post(h, "/assistant/feedback", free, nil); rec.Code != 400 {
+		t.Fatalf("free text: %d %s", rec.Code, rec.Body)
+	}
+	for _, v := range *values {
+		if strings.Contains(v, "my-secret-phrase") || strings.Contains(v, "forged") {
+			t.Fatalf("a log attribute carries the free text: %q", v)
+		}
+	}
 }

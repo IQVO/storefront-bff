@@ -1,0 +1,70 @@
+---
+id: record-assistant-feedback
+title: "Rate one turn of the shopping assistant"
+description: "The shopper rates one assistant reply up or down, with an optional reason from a closed set (ADR 0011). There is no free-text field on purpose: the rating is counted (storefront_bff.assistant.feedback by rating and reason) and logged in one line (turn_id, rating, reason) that joins the turn's own log line, and the shopper's words must never reach a log or a metric. Nothing is stored and the turn id is not looked up: the BFF is stateless, so any well-formed turnId is accepted. It is a safe POST like takeAssistantTurn: no Idempotency-Key is required and one that is sent is ignored; the cookie is neither read nor set. A body that is not this object (an unknown field such as a comment, a wrong type, trailing data) answers 400 malformed-request; a turnId that is not the shape the assistant mints, a rating other than up or down or an unknown reason answers 422 validation-failed. Like POST /assistant/turns it is limited per client (ASSISTANT_RATE_PER_MINUTE, 429 rate-limited with Retry-After)."
+sidebar_label: "Rate one turn of the shopping assistant"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api-reference/rest/storefront-bff-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Rate one turn of the shopping assistant"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/assistant/feedback"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+The shopper rates one assistant reply up or down, with an optional reason from a closed set (ADR 0011). There is no free-text field on purpose: the rating is counted (storefront_bff.assistant.feedback by rating and reason) and logged in one line (turn_id, rating, reason) that joins the turn's own log line, and the shopper's words must never reach a log or a metric. Nothing is stored and the turn id is not looked up: the BFF is stateless, so any well-formed turnId is accepted. It is a safe POST like takeAssistantTurn: no Idempotency-Key is required and one that is sent is ignored; the cookie is neither read nor set. A body that is not this object (an unknown field such as a comment, a wrong type, trailing data) answers 400 malformed-request; a turnId that is not the shape the assistant mints, a rating other than up or down or an unknown reason answers 422 validation-failed. Like POST /assistant/turns it is limited per client (ASSISTANT_RATE_PER_MINUTE, 429 rate-limited with Retry-After).
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./record-assistant-feedback.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./record-assistant-feedback.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./record-assistant-feedback.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

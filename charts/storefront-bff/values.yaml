@@ -235,6 +235,18 @@ assistant:
   # ASSISTANT_MAX_TOOL_CALLS: the tool-call budget of one turn, 1 to 32
   # (binary default 8).
   maxToolCalls: ""
+  # ASSISTANT_DAILY_TOKEN_BUDGET: the model tokens (input + output) one api pod
+  # may spend per UTC day, a whole number >= 1 (binary default 2000000). Once
+  # spent, turns are answered deterministically until 00:00 UTC.
+  dailyTokenBudget: ""
+  # ASSISTANT_RATE_PER_MINUTE (docs/adr/0011): the requests one client (the
+  # first X-Forwarded-For address, else the peer) may make to EACH of POST
+  # /assistant/turns and POST /assistant/feedback per minute, and its burst; a
+  # whole number >= 1 (binary default 20). Over it: 429 rate-limited with
+  # Retry-After. Per pod. This is the BFF half: storefront-web reaches the api
+  # in-cluster, never through Kong (kongPlugins.assistantRateLimit is the
+  # Kong half for direct callers).
+  ratePerMinute: ""
   llm:
     # LLM_MODEL (binary default claude-sonnet-4-5).
     model: ""
@@ -304,3 +316,18 @@ kongPlugins:
   opentelemetry:
     enabled: false
     tracesEndpoint: "http://otel-collector.observability.svc.cluster.local:4318/v1/traces"
+  # The Kong half of the assistant rate limit (docs/adr/0011). When enabled (and
+  # gatewayApi.enabled), the chart renders a rate-limiting KongPlugin
+  # <release>-assistant-rate-limit (limit_by ip, policy local: counters per Kong
+  # pod) and a SECOND HTTPRoute <release>-assistant with Exact matches for
+  # /api/storefront/assistant/turns and /api/storefront/assistant/feedback (the
+  # same rewrite as the main route), carrying the enabled cors, opentelemetry
+  # and prometheus plugins plus this one. Exact beats the main route's
+  # PathPrefix in Gateway API precedence, so only those two paths are limited.
+  # It is NOT attached to the main route. It limits direct API callers only:
+  # storefront-web calls the api in-cluster (assistant.ratePerMinute is the BFF
+  # half). Default off; warehouse-infra's values switch it on.
+  assistantRateLimit:
+    enabled: false
+    minute: 20
+    hour: 300

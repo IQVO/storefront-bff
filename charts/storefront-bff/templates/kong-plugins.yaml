@@ -26,6 +26,9 @@ Three plugins, one per concern, attached per-route via the
                   warehouse-infra); the plugin ships spans, the env var makes
                   Kong generate them.
 
+A fourth, rate-limiting (kongPlugins.assistantRateLimit, docs/adr/0011), is
+NOT shared: only the assistant HTTPRoute (assistant-route.yaml) carries it.
+
 NO auth plugin, deliberately: authentication/authorization was removed
 fleet-wide and the standing decision is that the gateway adds none.
 
@@ -33,7 +36,7 @@ All three default `enabled: false` here and are switched on by
 warehouse-infra's values, so this chart stays installable standalone.
 */ -}}
 {{- range $name, $cfg := .Values.kongPlugins }}
-{{- if $cfg.enabled }}
+{{- if and $cfg.enabled (ne $name "assistantRateLimit") }}
 apiVersion: configuration.konghq.com/v1
 kind: KongPlugin
 metadata:
@@ -70,6 +73,8 @@ config:
     # repeated Idempotency-Key.
     - ETag
     - Idempotency-Replayed
+    # How long a rate-limited assistant caller waits (429, docs/adr/0011).
+    - Retry-After
     # MCP Streamable HTTP clients need the session id from the response.
     - Mcp-Session-Id
   credentials: false
@@ -92,6 +97,31 @@ config:
   propagation:
     default_format: w3c
 {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- /*
+The assistant rate limit (docs/adr/0011): attached ONLY to the assistant route
+(assistant-route.yaml), never to the main route. limit_by ip, policy local:
+the counters live in each Kong pod (no Redis, no database), so N Kong pods
+allow up to N times the limit; the BFF's own limiter is the per-pod backstop.
+*/ -}}
+{{- with .Values.kongPlugins.assistantRateLimit }}
+{{- if .enabled }}
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: {{ include "storefront-bff.assistantRateLimitName" $ }}
+  labels:
+    {{- include "storefront-bff.labels" $ | nindent 4 }}
+  annotations:
+    kubernetes.io/ingress.class: kong
+plugin: rate-limiting
+config:
+  minute: {{ int .minute }}
+  hour: {{ int .hour }}
+  limit_by: ip
+  policy: local
 ---
 {{- end }}
 {{- end }}

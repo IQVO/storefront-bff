@@ -59,3 +59,32 @@ Feature: A shopper chats with the storefront assistant
     Then the edge answers status 422
     And the edge answers the problem "validation-failed"
     And no upstream was called
+
+  # ADR 0011: the shopper rates a reply; the rating is counted and logged,
+  # never stored, and carries no free text.
+  Scenario: the shopper rates a reply down with a reason
+    When the shopper rates the turn "turn-0123456789abcdef01234567" as "down" because "wrong_product"
+    Then the edge answers status 202
+    And the edge answers with an empty body
+    And no upstream was called
+
+  Scenario: a rating that smuggles free text is refused
+    When the page sends "POST /api/storefront/assistant/feedback" with body {"turnId":"turn-0123456789abcdef01234567","rating":"down","comment":"the kettle was ugly"} and no Idempotency-Key
+    Then the edge answers status 400
+    And the edge answers the problem "malformed-request"
+
+  Scenario: a rating of a turn id the assistant never mints is refused
+    When the shopper rates the turn "turn-1" as "up"
+    Then the edge answers status 422
+    And the edge answers the problem "validation-failed"
+
+  Scenario: a client over its rate is refused before the model is asked
+    Given the assistant allows 1 request per minute per client
+    And the assistant model answers "Here is a kettle."
+    When the shopper says "a kettle"
+    Then the edge answers status 200
+    When the shopper says "another kettle"
+    Then the edge answers status 429
+    And the edge answers the problem "rate-limited"
+    And the edge answers the header "Retry-After" as "60"
+    And the model was asked 1 time

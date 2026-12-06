@@ -214,6 +214,12 @@ const sidebar: SidebarsConfig = {
           label: "Answer one turn of the shopping assistant",
           className: "api-method post",
         },
+        {
+          type: "doc",
+          id: "api-reference/rest/record-assistant-feedback",
+          label: "Rate one turn of the shopping assistant",
+          className: "api-method post",
+        },
       ],
     },
   ],
