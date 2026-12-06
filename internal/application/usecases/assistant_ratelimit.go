@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -128,6 +129,15 @@ func (a *Assistant) RecordAssistantFeedback(ctx context.Context, in AssistantFee
 	}
 	reason := assistant.FeedbackReasonLabel(in.Reason)
 	a.feedback.Add(ctx, 1, metric.WithAttributes(attribute.String("rating", in.Rating), attribute.String("reason", reason)))
-	a.cfg.Logger.InfoContext(ctx, "assistant feedback", "turn_id", in.TurnID, "rating", in.Rating, "reason", reason)
+	a.cfg.Logger.InfoContext(ctx, "assistant feedback",
+		"turn_id", logLine(in.TurnID), "rating", logLine(in.Rating), "reason", logLine(reason))
 	return nil
+}
+
+// logLine strips line breaks from a value written to a log line. The feedback
+// values are already validated against closed sets and the turn id pattern, so
+// this changes nothing for an accepted rating; it keeps a forged line out of
+// the log should validation ever loosen (log injection, CWE-117).
+func logLine(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", ""), "\r", "")
 }
