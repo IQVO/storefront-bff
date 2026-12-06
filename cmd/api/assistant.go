@@ -26,7 +26,8 @@ func newAssistant(gw *usecases.Gateway, cfg config.Config, log *slog.Logger) (*u
 	// gen_ai.request.model then): never empty.
 	model := valueOrDeterministic(uc.Model)
 	log.Info("assistant configured", "reasoner", a.Reasoner, "model", model,
-		"max_tool_calls", a.MaxToolCalls, "turn_budget_ms", a.TurnBudget.Milliseconds(), "daily_token_budget", a.DailyTokenBudget)
+		"max_tool_calls", a.MaxToolCalls, "turn_budget_ms", a.TurnBudget.Milliseconds(), "daily_token_budget", a.DailyTokenBudget,
+		"rate_per_minute", a.RatePerMinute)
 	return usecases.NewAssistant(gw, uc), nil
 }
 

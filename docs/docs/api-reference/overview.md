@@ -54,6 +54,8 @@ Public paths are REST-style; the BFF maps them to the upstream custom verbs
 | Account | `POST /sessions` | `createSession` | customer-ordering `GET /shoppers?email=` | the shopper; sets `sf_state` |
 | Account | `GET /me` | `getMe` | customer-ordering `GET /shoppers/{id}` | the shopper |
 | Account | `POST /me/addresses` | `addMyAddress` | customer-ordering `POST /shoppers/{id}/addresses` | upstream body |
+| Assistant | `POST /assistant/turns` | `takeAssistantTurn` | the agent use cases in-process; the deterministic fallback searches product-discovery `GET /products` | `200 {turnId, reply, products, proposals, handoff?, source}` ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant)); 429 `rate-limited` over the per-client rate ([ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)) |
+| Assistant | `POST /assistant/feedback` | `recordAssistantFeedback` | none (counted and logged, not stored) | `202`, no body; body `{turnId, rating: up\|down, reason?}`, no free text; 429 `rate-limited` like turns (ADR 0011) |
 | Health | `GET /healthz`, `GET /readyz` | none (not in the spec) | none | `200 {"status":"ok"}`, static; readiness does not probe the upstreams |
 
 ## Conventions in the contract
@@ -67,6 +69,7 @@ Public paths are REST-style; the BFF maps them to the upstream custom verbs
   `type = /problems/<slug>`. The edge's own slugs: `malformed-request` (400),
   `resource-not-found` (404), `method-not-allowed` (405), `payload-too-large`
   (413), `validation-failed` (422), `session-required` (422),
+  `rate-limited` (429, the assistant routes only, with `Retry-After`),
   `client-closed-request` (499), `internal-error` (500), `route-not-allowed`
   (500), `upstream-unavailable`
   (503) and `gateway-timeout` (504). `detail` is a fixed sentence and never

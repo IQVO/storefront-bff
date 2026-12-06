@@ -88,6 +88,10 @@ func (c *capturingAssistant) TakeAssistantTurn(_ context.Context, in usecases.As
 	return views.AssistantTurn{TurnID: "t", Reply: "r", Products: []views.AssistantProduct{}, Proposals: []views.CartProposal{}, Source: "model"}, nil
 }
 
+func (c *capturingAssistant) RecordAssistantFeedback(context.Context, usecases.AssistantFeedbackInput) error {
+	return nil
+}
+
 func TestAssistantTurnPassesTheCookieStateAndIgnoresAKey(t *testing.T) {
 	c := &capturingAssistant{}
 	srv := NewServer(usecases.NewGateway(&stubUp{}, composition.DefaultBudgets()), slog.New(slog.NewTextHandler(io.Discard, nil)), true, "", WithAssistant(c))

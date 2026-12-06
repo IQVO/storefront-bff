@@ -12,7 +12,7 @@ description: "Metrics, traces, logs, exporter variables and the dashboards and a
 ([ADR 0003](/docs/adr/0003-fleet-observability-standard)): JSON logs on stdout
 correlated with traces, OTLP/gRPC traces and metrics to a Collector. The
 instruments are the ones the libraries register, plus the shopping assistant's
-own ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant)): its turn counter,
+own ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant), [ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)): its turn, rate-limit and feedback counters,
 its daily token budget gauges and the OTel GenAI client metrics of the model
 adapter. There are no other business counters and no queue gauges (there is
 nothing to queue). Source: `cmd/api/telemetry.go`,
@@ -49,6 +49,8 @@ not rendered and the binary uses its own defaults above.
 | `storefront_bff.assistant.turns` | counter (int64) | none | `source` (`model`, `deterministic`), `outcome` (`ok`, `fallback`, `error`), `reason` (`none`, `model_failed`, `timeout`, `breaker_open`, `budget_exhausted`, `deterministic_configured`) | `usecases/assistant.go` |
 | `storefront_bff.assistant.tokens_spent_today` | observable gauge (int64) | `{token}` | none | model tokens (input + output) this pod spent on the current UTC day; resets at 00:00 UTC (`usecases/assistant_budget.go`) |
 | `storefront_bff.assistant.token_budget` | observable gauge (int64) | `{token}` | none | `ASSISTANT_DAILY_TOKEN_BUDGET` of this pod; alert on `tokens_spent_today / token_budget` |
+| `storefront_bff.assistant.rate_limited` | counter (int64) | none | `route` (`/assistant/turns`, `/assistant/feedback`) | requests refused with 429 `rate-limited` by the per-client limit (`ASSISTANT_RATE_PER_MINUTE`, [ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)) before any work (`usecases/assistant_ratelimit.go`) |
+| `storefront_bff.assistant.feedback` | counter (int64) | none | `rating` (`up`, `down`), `reason` (`none`, `wrong_product`, `wrong_price_or_delivery`, `unhelpful`, `unsafe`, `other`) | one per accepted `POST /assistant/feedback` (ADR 0011); the share of `down` is the assistant's quality signal (`usecases/assistant_ratelimit.go`) |
 | `gen_ai.client.token.usage` | histogram (int64; semconv buckets 1 … 67108864) | `{token}` | `gen_ai.operation.name=chat`, `gen_ai.provider.name=anthropic`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.token.type` (`input`, `output`) | one pair of records per successful Messages API call, from its `usage` object (cached input tokens count as input) (`llm/anthropic/telemetry.go`) |
 | `gen_ai.client.operation.duration` | histogram (float64; semconv buckets 10 ms … 81.92 s) | `s` | the same minus `gen_ai.token.type`; `gen_ai.response.model` only on success; `error.type` on failure (`timeout`, `http_4xx`, `http_5xx`, `breaker_open`, `transport`) | one record per Messages API call (`llm/anthropic/telemetry.go`) |
 
@@ -85,6 +87,7 @@ wrapped so a record written with a span context carries `trace_id` and
 | `http request` | INFO (2xx/3xx), WARN (4xx), ERROR (5xx) | `method`, `route`, `status`, `duration_ms`, `bytes`, `request_id` (+ `trace_id`, `span_id`) | once per request except `/healthz` and `/readyz`; `route` is the pattern, never the raw path (ids) |
 | `storefront-bff listening` | INFO | `addr` | listener bound |
 | `telemetry configured` | INFO | `service_name`, `otlp_endpoint` | after OTel setup |
+| `assistant feedback` | INFO | `turn_id`, `rating`, `reason` (+ `trace_id`, `span_id`) | one per accepted `POST /assistant/feedback` ([ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)); joins the turn's own log line on `turn_id` in Loki. Never any free text: the body has no such field (`TestLogHygiene_FeedbackLogsOnlyBoundedValues`) |
 | `handler panic` | ERROR | `method`, `path` | a handler panicked; `path` has CR and LF stripped (`sanitizeLog`, so a crafted path cannot forge a log line); the panic value is deliberately not logged; the client gets a 500 problem |
 | `telemetry flush failed on shutdown` | WARN | `error` | flush exceeded its 5 s |
 | `storefront-bff stopped` | ERROR | `error` | boot failure or serve error; exit code 1 |
