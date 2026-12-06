@@ -160,6 +160,30 @@ jobs:
         run: make bdd
 
   # ============================================================
+  # CLASSIFICATION: AI EVALUATION (deterministic: no network, no model)
+  # ============================================================
+  # ADR 0012: the shopping assistant's prompt-injection / hostile-model suite.
+  # A scripted hostile Messages API drives the real anthropic adapter, the
+  # real assistant use case (envelope, reply screens, fallback) and the real
+  # Gateway over a recording upstream. The second step checks the nightly
+  # corpus, graders, judge parsing and a dry run of every case. The real-model
+  # run is .github/workflows/model-evals.yml (nightly), never a PR gate.
+  evals-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Prompt-injection / hostile-model suite (scripted model, recording upstream)
+        run: go test ./evals/... -race -count=1 -run '^TestInjection' -v
+      - name: Model-eval corpus, graders, judge and harness dry run (no model)
+        run: |
+          go vet -tags modeleval ./evals/...
+          go test ./evals/... -race -count=1 -run '^(TestEvalCases|TestLoadCases|TestGrade|TestJudge|TestLabels|TestReport|TestModelEvalHarness)' -v
+
+  # ============================================================
   # CLASSIFICATION: INTEGRATION TESTING
   # ============================================================
   integration:
@@ -664,7 +688,7 @@ jobs:
   docker-publish:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: [lint, complexity, test, bdd, integration, mutation-fast, vuln, api-lint, arch-test]
+    needs: [lint, complexity, test, bdd, evals-tests, integration, mutation-fast, vuln, api-lint, arch-test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read

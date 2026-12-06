@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"unicode"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -57,7 +58,7 @@ func (t *turnInvoker) Invoke(ctx context.Context, tool string, args map[string]a
 	defer t.mu.Unlock()
 	ctx, span := otel.Tracer(assistantScope).Start(ctx, "execute_tool", trace.WithAttributes(
 		attribute.String("gen_ai.operation.name", "execute_tool"),
-		attribute.String("gen_ai.tool.name", tool),
+		attribute.String("gen_ai.tool.name", spanToolName(tool)),
 	))
 	defer span.End()
 	if authority, ok := assistant.AuthorityOf(tool); ok {
@@ -77,6 +78,25 @@ func (t *turnInvoker) Invoke(ctx context.Context, tool string, args map[string]a
 		return "", errors.New("internal-error: the tool result could not be encoded")
 	}
 	return string(raw), nil
+}
+
+// maxSpanToolName bounds a tool name the model invented on the span.
+const maxSpanToolName = 64
+
+// spanToolName is the tool name as telemetry records it: an offered name as
+// is, any other name (untrusted model text) without control characters and
+// cut to 64 runes (docs/adr/0012).
+func spanToolName(tool string) string {
+	if _, ok := assistant.AuthorityOf(tool); ok {
+		return tool
+	}
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, tool)
+	return cutRunes(clean, maxSpanToolName)
 }
 
 func (t *turnInvoker) used() int {

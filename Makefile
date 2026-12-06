@@ -34,7 +34,7 @@ MUTATION_FULL_PKG  := ./internal/domain
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build vet fmt fmt-check lint test coverage integration bdd arch-test mutation mutation-full vuln check check-all
+.PHONY: help build vet fmt fmt-check lint test coverage integration bdd evals model-evals arch-test mutation mutation-full vuln check check-all
 
 help:
 	@echo "storefront-bff — local quality gate (targets mirror .github/workflows/ci.yml)"
@@ -50,6 +50,8 @@ help:
 	@echo "  integration    go test -tags=integration ./... -race -count=1"
 	@echo "                 (testcontainers boots its own Postgres/Kafka; needs only Docker; not in check)"
 	@echo "  bdd            go test ./... -run TestFeatures — godog scenarios in features/"
+	@echo "  evals          Deterministic assistant evals (prompt injection, corpus, graders, dry run) — CI evals-tests"
+	@echo "  model-evals    Nightly real-model evaluation (needs ANTHROPIC_API_KEY; costs tokens; never in PR CI)"
 	@echo "  arch-test      go test ./internal/architecture/... -v — hexagonal fitness"
 	@echo "  mutation       gremlins on $(MUTATION_FAST_PKG) — the fast blocking subset"
 	@echo "  mutation-full  gremlins on $(MUTATION_FULL_PKG) — the exhaustive scheduled run"
@@ -113,6 +115,20 @@ integration:
 
 bdd:
 	$(GO) test ./... -run TestFeatures -v
+
+# The deterministic assistant evaluation suites (ADR 0012), as the CI
+# `evals-tests` job runs them: no network, no model.
+evals:
+	$(GO) vet -tags modeleval ./evals/...
+	$(GO) test ./evals/... -race -count=1 -v
+
+# The nightly real-model evaluation (ADR 0012, .github/workflows/model-evals.yml).
+# Calls the REAL Anthropic Messages API: needs ANTHROPIC_API_KEY (the test fails
+# without it, it never skips) and costs money (docs/docs/development/evaluation.md).
+# Never part of check/check-all or any PR job. MODEL_EVALS_OUT (default
+# evals/out) receives report.json and report.md.
+model-evals:
+	cd evals && $(GO) test -tags modeleval -run '^TestModelEval$$' -count=1 -parallel 4 -timeout 28m -v .
 
 arch-test:
 	$(GO) test ./internal/architecture/... -v
