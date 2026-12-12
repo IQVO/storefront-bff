@@ -43,7 +43,7 @@ a live run** (see [What is not captured](#what-is-not-captured)).
 
 All six upstream base URLs are mandatory; a missing one stops the process before
 the listener binds ([Configuration](/docs/operations/configuration)). Point them
-at the kind cluster's services (for example through `kubectl port-forward`) or at
+at the k3s cluster's services (for example through `kubectl port-forward`) or at
 any HTTP stand-in:
 
 ```sh
@@ -61,7 +61,7 @@ The log line `storefront-bff listening` with `addr` `[::]:8080` means the listen
 is up. There is no Collector requirement: `OTEL_EXPORTER_OTLP_ENDPOINT` defaults
 to `localhost:4317` and an absent Collector only drops telemetry.
 
-Kafka note: the platform has one broker (`localhost:9092` from the kind cluster),
+Kafka note: the platform has one broker (`localhost:9092` from the k3s cluster),
 but this service never connects to it.
 
 ## First calls
