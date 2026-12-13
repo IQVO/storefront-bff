@@ -149,6 +149,6 @@ answered 409 `idempotency-key-reused` by the upstream.
 
 `warehouse-infra` (`origin/develop`) carries a values file for the service
 (`helm-values/storefront-bff.yaml`: six `*Url` values in the `warehouse-systems`
-namespace, `cookieSecure: "false"` for the plain-HTTP kind cluster, Gateway API
+namespace, `cookieSecure: "false"` for the plain-HTTP k3s cluster, Gateway API
 route `/api/storefront`), a Terraform app entry, a dashboard and the alert rules
 described in [Observability](/docs/operations/observability).

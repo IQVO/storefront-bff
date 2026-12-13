@@ -26,7 +26,7 @@ DLQ, no sweepers or schedulers. Every variable is in
 
 The chart is `charts/storefront-bff` (packaged by the `release` job as
 `oci://ghcr.io/iqvo/storefront-bff:<version>`; the image is
-`ghcr.io/iqvo/storefront-bff:v<version>`). The kind cluster deploys it through
+`ghcr.io/iqvo/storefront-bff:v<version>`). The k3s cluster deploys it through
 the warehouse-infra ArgoCD app with the local image `warehouse/storefront-bff`.
 One Deployment (`app.kubernetes.io/component: api`), one ClusterIP Service
 (port 80 to `8080`), optional Ingress and Gateway API route, optional HPA, all
@@ -45,7 +45,7 @@ Mandatory values — the chart refuses to render without them:
 
 Useful optionals: `config.port` (`PORT`, default `8080`; must equal
 `service.targetPort`), `config.cookieSecure` (`COOKIE_SECURE`; binary default
-`true`, chart default `false` because the kind cluster serves plain HTTP — set
+`true`, chart default `false` because the k3s cluster serves plain HTTP — set
 `true` behind TLS), `config.budgetQueryMs` / `config.budgetCommandMs` /
 `config.budgetConfirmMs` (`BUDGET_QUERY_MS` / `BUDGET_COMMAND_MS` /
 `BUDGET_CONFIRM_MS`, binary defaults 2000 / 5000 / 15000 ms), `config.logLevel`

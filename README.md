@@ -130,7 +130,7 @@ The A2A agent has two skills, `find_products_with_delivery` (L1) and `prepare_ch
 | `A2A_ADDR` | `:8093` | Listen address of `cmd/a2a` |
 | `A2A_AGENT_URL` | **required** by `cmd/a2a` | Absolute URL the Agent Card advertises |
 | `STOREFRONT_WEB_URL` | **required** by `cmd/mcp` and `cmd/a2a` | Absolute URL of the web storefront: the base of the `continue_url` |
-| `COOKIE_SECURE` | `true` | `Secure` flag on the `sf_state` cookie (the chart defaults it to `false` for the plain-HTTP kind cluster) |
+| `COOKIE_SECURE` | `true` | `Secure` flag on the `sf_state` cookie (the chart defaults it to `false` for the plain-HTTP k3s cluster) |
 | `BUDGET_QUERY_MS` | `2000` | Time budget for composed queries |
 | `BUDGET_COMMAND_MS` | `5000` | Time budget for composed commands |
 | `BUDGET_CONFIRM_MS` | `15000` | Time budget for checkout confirm |
