@@ -1,9 +1,25 @@
 package composition
 
 import (
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+// TestReorderLinesKeepsAnOverlongOrderIDAsIs pins the shrunk counterexample of TestReorderLinesProp (rapid seed
+// 14802180985090947284, develop CI run 50496143602): an order line whose id has 65 characters (a valid resource
+// id, too long for a cart line) is suggested as it is; the plan then is not a valid cart (Observation in PBT.md).
+func TestReorderLinesKeepsAnOverlongOrderIDAsIs(t *testing.T) {
+	id := strings.Repeat("a", 65)
+	got := ReorderLines([]Line{{id, 1}})
+	if want := (ReorderPlan{Lines: []Line{{id, 1}}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("plan = %+v, want %+v", got, want)
+	}
+	if err := ValidateLines(got.Lines); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ValidateLines = %v, want ErrInvalid", err)
+	}
+}
 
 func TestReorderLinesMergesCapsAndKeepsFirstSeenOrder(t *testing.T) {
 	in := []Line{{"b", 2}, {"a", 1}, {"b", 3}, {"c", 60}, {"c", 50}}
