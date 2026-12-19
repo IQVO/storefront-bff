@@ -25,6 +25,17 @@ func genID() *rapid.Generator[string] {
 	})
 }
 
+// genLineID is a catalog item id a cart line can hold: ValidID allows 128 characters, the shopping-cart
+// contract's LineInput.catalogItemId (and so ValidateLines) 64. ReorderLines takes ids from past orders, which
+// the catalog issued within the line limit; a longer id is not a case the property is about.
+func genLineID() *rapid.Generator[string] {
+	return rapid.Custom(func(t *rapid.T) string {
+		head := rapid.SampledFrom([]rune(idAlphabet)).Draw(t, "head")
+		tail := rapid.StringOfN(rapid.SampledFrom([]rune(idAlphabet+"._-")), 0, 63, -1).Draw(t, "tail")
+		return string(head) + tail
+	})
+}
+
 var idShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // TestValidIDMatchesItsShapeProp: ValidID accepts exactly 1..128 characters of [A-Za-z0-9._-] that start alphanumeric.
@@ -221,7 +232,7 @@ func TestValidateLinesMatchesItsRulesProp(t *testing.T) {
 // 99, Capped names exactly the cut items, Dropped counts the items past 50, and the plan is a valid cart.
 func TestReorderLinesProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		ids := rapid.SliceOfNDistinct(genID(), 1, 70, func(s string) string { return s }).Draw(t, "pool")
+		ids := rapid.SliceOfNDistinct(genLineID(), 1, 70, func(s string) string { return s }).Draw(t, "pool")
 		line := rapid.Custom(func(t *rapid.T) Line {
 			return Line{CatalogItemID: rapid.SampledFrom(ids).Draw(t, "id"), Quantity: rapid.IntRange(-1, 120).Draw(t, "qty")}
 		})
