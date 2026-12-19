@@ -229,10 +229,15 @@ func TestValidateLinesMatchesItsRulesProp(t *testing.T) {
 }
 
 // TestReorderLinesProp: one line per positive-quantity item in first-seen order, the quantity is the sum cut to
-// 99, Capped names exactly the cut items, Dropped counts the items past 50, and the plan is a valid cart.
+// 99, Capped names exactly the cut items, Dropped counts the items past 50, and the plan is a valid cart exactly when every kept id fits a cart line.
 func TestReorderLinesProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		ids := rapid.SliceOfNDistinct(genLineID(), 1, 70, func(s string) string { return s }).Draw(t, "pool")
+		// genLineID (ids a cart line holds) plus ids of exactly 64 and 65 characters, on the cart's length limit: an
+		// order id longer than 64 is still a valid resource id, and the plan keeps it (the oracle below says so).
+		boundary := rapid.Custom(func(t *rapid.T) string {
+			return "a" + strings.Repeat(rapid.SampledFrom([]string{"b", "9"}).Draw(t, "fill"), rapid.SampledFrom([]int{63, 64}).Draw(t, "rest"))
+		})
+		ids := rapid.SliceOfNDistinct(rapid.OneOf(genLineID(), boundary), 1, 70, func(s string) string { return s }).Draw(t, "pool")
 		line := rapid.Custom(func(t *rapid.T) Line {
 			return Line{CatalogItemID: rapid.SampledFrom(ids).Draw(t, "id"), Quantity: rapid.IntRange(-1, 120).Draw(t, "qty")}
 		})
@@ -260,10 +265,24 @@ func TestReorderLinesProp(t *testing.T) {
 		if !slices.Equal(capped, plan.Capped) {
 			t.Fatalf("Capped = %v, want %v", plan.Capped, capped)
 		}
-		if err := ValidateLines(plan.Lines); err != nil {
-			t.Fatalf("the plan is not a valid cart: %v", err)
+		// ReorderLines bounds the count and the quantities; it carries the order's ids as they are (checked
+		// line by line above). So the plan is a valid cart exactly when every kept id is a valid cart line id.
+		// An order id the cart refuses (longer than 64 characters) stays in the plan: Observation in PBT.md,
+		// pinned by TestReorderLinesKeepsAnOverlongOrderIDAsIs.
+		if err := ValidateLines(plan.Lines); (err == nil) != allCartLineIDs(kept) {
+			t.Fatalf("ValidateLines(plan) = %v for ids %v", err, kept)
 		}
 	})
+}
+
+// allCartLineIDs: every id is one a cart line may carry (a valid id of at most 64 characters).
+func allCartLineIDs(ids []string) bool {
+	for _, id := range ids {
+		if !ValidID(id) || len(id) > 64 {
+			return false
+		}
+	}
+	return true
 }
 
 // reorderModel sums the positive quantities per item and remembers the first-seen order.
