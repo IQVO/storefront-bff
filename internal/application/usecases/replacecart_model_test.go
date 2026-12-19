@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -271,6 +272,8 @@ type rcmHarness struct {
 	lastOK   bool
 	lastWarn bool // the update reported a failed quote: a retry legitimately asks for it again
 	lastCart views.Cart
+	lastBody []byte // the provider's cart right after the last update
+	cov      *modelCoverage
 }
 
 func newRCMHarness() *rcmHarness {
@@ -294,13 +297,24 @@ func (h *rcmHarness) replaceSame(t *rapid.T) {
 	}
 	spec := h.lastSpec
 	spec.Selections = nil
+	prefix, hasPrefix := composition.PostalPrefixOf(spec.PostalCode)
+	untouched := h.svc.quoted && sameLines(h.svc.lines, lineSet(spec.Lines)) && (!hasPrefix || prefix == h.svc.dest)
+	writes := h.svc.writes
 	up, err := h.g.ReplaceCart(context.Background(), Actor{IdempotencyKey: h.freshKey()}, "cart-1", spec)
 	if err != nil {
 		t.Fatalf("ReplaceCart(%+v) failed: %v", spec, err)
 	}
+	// Nothing to change on a quoted cart: the update writes nothing (no line, no destination, no new quote).
+	if untouched && h.svc.writes != writes {
+		t.Fatalf("an update that changes nothing on a quoted cart executed %d writes", h.svc.writes-writes)
+	}
+	if untouched {
+		h.cov.ran("same:untouched")
+	}
 	if len(h.svc.lines) > 0 && h.svc.dest != "" && !h.svc.quoted && !h.svc.quoteDown && len(spec.Lines) > 0 {
 		t.Fatalf("the cart (lines %v, destination %q) was left without a quote, messages %+v", h.svc.lines, h.svc.dest, up.Messages)
 	}
+	h.cov.ran("same:applied")
 }
 
 func rcmDrawSpec(t *rapid.T) CartSpec {
@@ -328,14 +342,20 @@ func (h *rcmHarness) replace(t *rapid.T) {
 	}
 	if h.svc.state != stateOpen {
 		h.expect(t, err, composition.ErrInvalid)
+		h.cov.ran("replace:closed-cart")
 		return
 	}
 	if err != nil {
 		h.checkRefused(t, spec, err)
+		h.cov.ran("replace:selection-without-quote")
 		return
 	}
 	h.checkApplied(t, spec, prevDest)
 	h.checkReport(t, spec, up, before)
+	h.cov.ran("replace:applied")
+	if hasQuoteFailure(up.Messages) {
+		h.cov.ran("replace:quote-failure-reported")
+	}
 }
 
 // checkRefused: the only failure of a valid update is a selection the provider cannot take because no quote exists.
@@ -401,6 +421,7 @@ func (h *rcmHarness) expect(t *rapid.T, err, want error) {
 
 func (h *rcmHarness) remember(key string, spec CartSpec, up views.CartUpdate, err error) {
 	h.lastKey, h.lastSpec, h.lastOK, h.lastCart, h.lastWarn = key, spec, err == nil, up.Cart, hasQuoteFailure(up.Messages)
+	h.lastBody = h.svc.cartJSON()
 }
 
 func lineSet(ls []composition.Line) map[string]int {
@@ -450,26 +471,29 @@ func (h *rcmHarness) replaceInvalid(t *rapid.T) {
 	if h.svc.writes != writes || h.svc.version != version {
 		t.Fatalf("a refused update changed the cart: writes %d->%d version %d->%d", writes, h.svc.writes, version, h.svc.version)
 	}
+	h.cov.ran("invalid:refused")
 }
 
-// retry repeats the last update with the same key: the provider replays it, nothing new is executed and the
-// answer is the same cart.
+// retry repeats the last update with the same key while the provider's cart is exactly as that update left it:
+// the provider replays it, nothing new is executed and the answer is the first answer. Once anything touched the
+// cart (an outside edit, or an expired quote, which keeps the version), a retry is another request: the update
+// may legitimately ask for the quote it did not need the first time.
 func (h *rcmHarness) retry(t *rapid.T) {
 	if h.lastKey == "" || !h.lastOK || h.lastWarn || h.svc.state != stateOpen {
 		return
 	}
-	cur, _ := views.ParseCart(h.svc.cartJSON())
-	if cur.Version != h.lastCart.Version {
-		return // the cart moved since: a retry of an old update is another request
+	if string(h.svc.cartJSON()) != string(h.lastBody) {
+		return
 	}
 	writes := h.svc.writes
 	up, err := h.g.ReplaceCart(context.Background(), Actor{IdempotencyKey: h.lastKey}, "cart-1", h.lastSpec)
 	if err != nil {
 		t.Fatalf("retry of an applied update failed: %v", err)
 	}
-	if h.svc.writes != writes || up.Cart.Version != h.lastCart.Version {
-		t.Fatalf("retry executed %d new writes and moved the cart from v%d to v%d", h.svc.writes-writes, h.lastCart.Version, up.Cart.Version)
+	if h.svc.writes != writes || !reflect.DeepEqual(up.Cart, h.lastCart) || len(up.Messages) != 0 {
+		t.Fatalf("retry executed %d new writes and answered %+v %+v, the first answer was %+v", h.svc.writes-writes, up.Cart, up.Messages, h.lastCart)
 	}
+	h.cov.ran("retry:replayed")
 }
 
 // crashAndRetry makes the transport fail after some writes, then retries the same update with the same key:
@@ -499,6 +523,9 @@ func (h *rcmHarness) crashAndRetry(t *rapid.T) {
 			t.Fatalf("the retry executed %q twice", w)
 		}
 		seen[w] = true
+	}
+	if first != nil {
+		h.cov.ran("crash:recovered")
 	}
 }
 
@@ -543,10 +570,35 @@ func (h *rcmHarness) check(t *rapid.T) {
 //   - an invalid update is refused before any upstream call;
 //   - a retry with the same key replays and executes nothing new, also after a crash half way;
 //   - one Idempotency-Key never reaches the provider with two different requests.
-func TestReplaceCartAgainstAStatefulCartProp(t *testing.T) {
+func TestReplaceCartAgainstAStatefulCartProp(t *testing.T) { runRCMModel(t, nil) }
+
+// TestReplaceCartAgainstAStatefulCartPropCoverage: every action ran, and an update was applied, refused for a
+// closed cart, refused for a selection without a quote and refused as invalid; a failed quote was reported; a
+// retry replayed and a crashed update was finished by its retry; the cart was quoted and fully selected.
+func TestReplaceCartAgainstAStatefulCartPropCoverage(t *testing.T) {
+	cov := newModelCoverage()
+	runRCMModel(t, cov)
+	cov.require(t, []string{"replace:applied", "replace:closed-cart", "replace:selection-without-quote",
+		"replace:quote-failure-reported", "invalid:refused", "retry:replayed", "crash:recovered", "same:applied", "same:untouched"},
+		"quoted", "all-selected")
+}
+
+func (h *rcmHarness) states() []string {
+	var s []string
+	if h.svc.quoted {
+		s = append(s, "quoted")
+	}
+	if len(h.svc.selections) == 2 {
+		s = append(s, "all-selected")
+	}
+	return s
+}
+
+func runRCMModel(t *testing.T, cov *modelCoverage) {
 	rapid.Check(t, func(t *rapid.T) {
 		h := newRCMHarness()
-		t.Repeat(map[string]func(*rapid.T){
+		h.cov = cov
+		cov.repeat(t, map[string]func(*rapid.T){
 			"replace":        h.replace,
 			"replaceInvalid": h.replaceInvalid,
 			"retry":          h.retry,
@@ -556,7 +608,6 @@ func TestReplaceCartAgainstAStatefulCartProp(t *testing.T) {
 			"replaceSame":    h.replaceSame,
 			"outage":         h.toggleOutage,
 			"close":          h.closeCart,
-			"":               h.check,
-		})
+		}, h.check, h.states)
 	})
 }
