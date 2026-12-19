@@ -8,8 +8,8 @@
 | Where | Command | Packages | Blocking |
 |---|---|---|---|
 | `mutation-fast` CI job (every PR and push) | `ulimit -v 4000000; make mutation` | `MUTATION_FAST_PKGS` in the Makefile: `./internal/domain/assistant`, `./internal/domain/composition`, one gremlins run per package | yes |
-| `mutation` CI job (schedule, dispatch) | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30` | the whole domain layer at once | advisory, opens `harness:red` |
-| `drift` CI job | same command, feeding `scripts/coverage-quality.py` | the whole domain layer | report |
+| `mutation` job in `scheduled.yml` (schedule, dispatch) | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30` | the whole domain layer at once | advisory, opens `harness:red` |
+| `drift` job in `scheduled.yml` | same command, feeding `scripts/coverage-quality.py` | the whole domain layer | report |
 
 Thresholds: efficacy 98, mutant coverage 97, now plain numbers. They were the quoted strings `"98"` and `"97"`,
 which gremlins v0.6.0 reads as 0, so until this change the gate could never fail. The values are unchanged.
@@ -17,7 +17,7 @@ Every package of the loop is measured above them (gremlins fails when a value is
 
 The `mutation-fast` job used to run two separate steps (composition, then assistant) with a 15-minute timeout;
 it now runs the Makefile loop (single list, `|| exit 1` per package) with a 30-minute timeout and the
-address-space cap the fleet uses against runaway mutants.
+address-space cap the fleet uses against runaway mutants (also on the gremlins steps of `scheduled.yml`).
 
 ## Measurements (2026-12-19, macOS arm64, `go clean -testcache` first, private GOCACHE)
 

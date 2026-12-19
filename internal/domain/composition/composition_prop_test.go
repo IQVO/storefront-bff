@@ -25,6 +25,17 @@ func genID() *rapid.Generator[string] {
 	})
 }
 
+// genLineID is a catalog item id a cart line can hold: ValidID allows 128 characters, the shopping-cart
+// contract's LineInput.catalogItemId (and so ValidateLines) 64. ReorderLines takes ids from past orders, which
+// the catalog issued within the line limit; a longer id is not a case the property is about.
+func genLineID() *rapid.Generator[string] {
+	return rapid.Custom(func(t *rapid.T) string {
+		head := rapid.SampledFrom([]rune(idAlphabet)).Draw(t, "head")
+		tail := rapid.StringOfN(rapid.SampledFrom([]rune(idAlphabet+"._-")), 0, 63, -1).Draw(t, "tail")
+		return string(head) + tail
+	})
+}
+
 var idShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // TestValidIDMatchesItsShapeProp: ValidID accepts exactly 1..128 characters of [A-Za-z0-9._-] that start alphanumeric.
@@ -218,14 +229,15 @@ func TestValidateLinesMatchesItsRulesProp(t *testing.T) {
 }
 
 // TestReorderLinesProp: one line per positive-quantity item in first-seen order, the quantity is the sum cut to
-// 99, Capped names exactly the cut items, Dropped counts the items past 50, and the plan is a valid cart.
+// 99, Capped names exactly the cut items, Dropped counts the items past 50, and the plan is a valid cart exactly when every kept id fits a cart line.
 func TestReorderLinesProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		// Ids of exactly 64 and 65 characters sit on the cart's length limit (a resource id may have 128).
+		// genLineID (ids a cart line holds) plus ids of exactly 64 and 65 characters, on the cart's length limit: an
+		// order id longer than 64 is still a valid resource id, and the plan keeps it (the oracle below says so).
 		boundary := rapid.Custom(func(t *rapid.T) string {
 			return "a" + strings.Repeat(rapid.SampledFrom([]string{"b", "9"}).Draw(t, "fill"), rapid.SampledFrom([]int{63, 64}).Draw(t, "rest"))
 		})
-		ids := rapid.SliceOfNDistinct(rapid.OneOf(genID(), boundary), 1, 70, func(s string) string { return s }).Draw(t, "pool")
+		ids := rapid.SliceOfNDistinct(rapid.OneOf(genLineID(), boundary), 1, 70, func(s string) string { return s }).Draw(t, "pool")
 		line := rapid.Custom(func(t *rapid.T) Line {
 			return Line{CatalogItemID: rapid.SampledFrom(ids).Draw(t, "id"), Quantity: rapid.IntRange(-1, 120).Draw(t, "qty")}
 		})
