@@ -210,7 +210,7 @@ jobs:
   # agree. The exhaustive run stays in the `mutation` job.
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -218,10 +218,14 @@ jobs:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-      - name: Mutation testing (fast subset — composition aggregate)
-        run: gremlins unleash ./internal/domain/composition
-      - name: Mutation testing (fast subset — assistant rules, ADR 0010)
-        run: gremlins unleash ./internal/domain/assistant
+      # Every package of MUTATION_FAST_PKGS (Makefile), one gremlins run each, so
+      # one weak package cannot hide behind a strong one. The address-space cap
+      # ends a runaway mutant (an unbounded append) as a failed test (KILLED)
+      # instead of exhausting the runner.
+      - name: Mutation testing (every domain package, MUTATION_FAST_PKGS)
+        run: |
+          ulimit -v 4000000
+          make mutation
 
   # ============================================================
   # CLASSIFICATION: LINTERS & STATIC ANALYSIS (API contracts)
