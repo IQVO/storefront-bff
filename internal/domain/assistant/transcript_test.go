@@ -106,3 +106,17 @@ func TestShopperMentioned(t *testing.T) {
 		t.Error("letters and digits of every case belong to the word")
 	}
 }
+
+// TestShopperMentionedRapidSeed9973806631708773265 pins the case TestShopperMentionedProp shrank to: id "ok". The
+// old filler "see okx ok" really holds "ok" as a whole word, so it is mentioned; only the glued word on its own
+// filler is not.
+func TestShopperMentionedRapidSeed9973806631708773265(t *testing.T) {
+	if !ShopperMentioned([]Message{shopper("see okx ok")}, "ok") {
+		t.Error(`"ok" is a whole word of "see okx ok"`)
+	}
+	for _, text := range []string{"SEE okx OK", "SEE xok OK", "SEE ok-1 OK", "SEE ok_ OK"} {
+		if ShopperMentioned([]Message{shopper(text)}, "ok") {
+			t.Errorf(`"ok" found inside a longer word of %q`, text)
+		}
+	}
+}
