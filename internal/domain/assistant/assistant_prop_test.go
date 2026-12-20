@@ -99,8 +99,9 @@ func TestShopperMentionedProp(t *testing.T) {
 		if ShopperMentioned([]Message{other}, id) {
 			t.Fatal("an id only the assistant wrote counts as mentioned")
 		}
+		// The filler words are upper case and the id never is, so the glued word is the only place id could match.
 		for _, glued := range []string{id + "x", "x" + id, id + "-1", id + "_"} {
-			if glued != id && ShopperMentioned([]Message{shopperMessage("see " + glued + " ok")}, id) {
+			if glued != id && ShopperMentioned([]Message{shopperMessage("SEE " + glued + " OK")}, id) {
 				t.Fatalf("%q found inside the longer word %q", id, glued)
 			}
 		}
