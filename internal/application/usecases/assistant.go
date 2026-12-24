@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/IQVO/storefront-bff/internal/application/ports"
+	"github.com/IQVO/storefront-bff/internal/application/reasoning"
 	"github.com/IQVO/storefront-bff/internal/application/views"
 	"github.com/IQVO/storefront-bff/internal/domain/assistant"
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
@@ -197,6 +199,10 @@ func (a *Assistant) tryModel(ctx context.Context, turnID string, in AssistantTur
 
 var errEmptyReply = errors.New("the model answered no text")
 
+// errCartActionClaim refuses a reply claiming a cart change or a purchase the
+// assistant cannot make (docs/adr/0012).
+var errCartActionClaim = fmt.Errorf("%w: it claims a cart change or a purchase", reasoning.ErrReplyRefused)
+
 // converse runs the model under the turn budget minus the fallback reserve.
 func (a *Assistant) converse(ctx context.Context, turnID string, in AssistantTurnInput) (views.AssistantTurn, int, error) {
 	rctx, cancel := context.WithTimeout(ctx, a.reasonerBudget())
@@ -211,6 +217,9 @@ func (a *Assistant) converse(ctx context.Context, turnID string, in AssistantTur
 	text := strings.TrimSpace(reply.Text)
 	if text == "" {
 		return views.AssistantTurn{}, used, errEmptyReply
+	}
+	if assistant.ClaimsCartAction(text) {
+		return views.AssistantTurn{}, used, errCartActionClaim
 	}
 	return inv.turn(turnID, cutRunes(text, maxReplyRunes), views.SourceModel), used, nil
 }
@@ -255,6 +264,9 @@ func reasonerFailure(err error) string {
 	}
 	if errors.Is(err, errEmptyReply) {
 		return "empty-reply"
+	}
+	if errors.Is(err, reasoning.ErrReplyRefused) {
+		return "reply-refused"
 	}
 	return "failed"
 }

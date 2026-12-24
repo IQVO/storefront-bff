@@ -25,7 +25,9 @@ there is no schemathesis job (see the table).
 | BDD (godog / Gherkin) | 8 scenarios (7 definitions, one Outline with 2 rows) in `features/edge_relay.feature`, run by `TestFeatures` in `internal/bdd` against the real router and use cases over a scripted `ports.Upstream`: state cookie on cart creation, unchanged relay of a category tree and of an upstream problem, timeout 504 / transport 503 problems, the Idempotency-Key guard, the minted upstream key, the replayed flag | `make bdd` |
 | Architecture fitness | 35 top-level tests in `internal/architecture` | `make arch-test` |
 | Mutation (gremlins) | efficacy 98, mutant coverage 97 (`.gremlins.yaml`); measured 100.00 % / 98.57 % over the 69 mutants of `./internal/domain` on 2026-10-26 | `make mutation`, `make mutation-full` |
-| Contract fuzzing (schemathesis), evals | **none**: no configuration and no CI job | none |
+| Assistant evals, deterministic ([ADR 0012](/docs/adr/0012-assistant-evaluation-suites)) | `evals/`: the prompt-injection / hostile-model suite (`TestInjection*`, a scripted Messages API driving the real adapter, use case and Gateway over a recording upstream), the case corpus and labels, graders, judge client, report and a dry run of every case; no network, no model. See [Assistant evaluation](/docs/development/evaluation) | `make evals`, CI `evals-tests` |
+| Assistant evals, real model | `TestModelEval` (tag `modeleval`): 34 cases x 3 trials against the real Messages API, pass@k / pass^k, advisory LLM judge; nightly `model-evals.yml`, never a PR check | `make model-evals` (needs `ANTHROPIC_API_KEY`) |
+| Contract fuzzing (schemathesis) | **none**: no configuration and no CI job | none |
 
 The 167 top-level `Test` functions come from `grep '^func Test'` on this commit
 (7 of them carry the `integration` build tag); many are table-driven, so the
@@ -67,6 +69,8 @@ coverage scope and the mutation package.
 | `make coverage` | `go test ./... -race -coverprofile=coverage.out -coverpkg=<scope above>` then the 90 % gate | the CI `test` job runs exactly this |
 | `make integration` | `go test -tags=integration ./... -race -count=1` | in-process, no Docker; not part of `check` |
 | `make bdd` | `go test ./... -run TestFeatures -v` | the godog suite in `internal/bdd` over `features/` |
+| `make evals` | `go vet -tags modeleval ./evals/...` then `go test ./evals/... -race -count=1 -v` | the deterministic assistant evals, as CI `evals-tests` runs them |
+| `make model-evals` | `cd evals && go test -tags modeleval -run '^TestModelEval$' -count=1 -parallel 4 -timeout 28m -v .` | calls the real Messages API (needs `ANTHROPIC_API_KEY`, costs about $2.60); never in `check` or a PR job |
 | `make arch-test` | `go test ./internal/architecture/... -v` | |
 | `make mutation` | `gremlins unleash ./internal/domain/composition` | the fast blocking subset (`MUTATION_FAST_PKG`) |
 | `make mutation-full` | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30` | the exhaustive scheduled run |
@@ -185,6 +189,7 @@ weekly (Monday 06:00 UTC, mutation job only) and on manual dispatch.
 | `file-length` | revive `file-length-limit` (300 lines of code per production Go file, config in `.golangci.yml`): blocking for the Go files a pull request into `develop` adds or touches, an informational backlog report otherwise | always |
 | `test` | `go build`, `go vet`, then `make coverage` (90 % gate); uploads `coverage.out` | always |
 | `bdd` | `make bdd` (the godog suite, `Strict` so an undefined step fails) | always |
+| `evals-tests` | `go test ./evals/... -race -run '^TestInjection'` (the hostile-model suite), then `go vet -tags modeleval` and the corpus, grader, judge, report and dry-run tests ([ADR 0012](/docs/adr/0012-assistant-evaluation-suites)) | always; blocking, in `docker-publish.needs` |
 | `integration` | `go test -tags=integration ./... -race -count=1` | always |
 | `mutation-fast` | gremlins v0.6.0 on `./internal/domain/composition` | always; blocking |
 | `mutation` | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`, `harness:red` issue on a scheduled failure | schedule and dispatch only |
@@ -201,6 +206,8 @@ weekly (Monday 06:00 UTC, mutation job only) and on manual dispatch.
 
 `.github/workflows/docs.yml` builds this site (`npm ci`, `npm run build` in `docs/`)
 on pull requests and deploys to GitHub Pages only on push to `main`;
+`model-evals.yml` runs the real-model assistant evaluation nightly at 03:00 UTC
+and on dispatch, never on pull requests (see [Assistant evaluation](/docs/development/evaluation));
 `codeql.yml` runs CodeQL and `ai-review.yml` is an advisory review on pull
 requests. Jobs that show *skipping* on a pull request into `develop`
 (`mutation`, `docker-publish`, `release`) are gated by their `if:` conditions;

@@ -125,6 +125,9 @@ func (r *Reasoner) Converse(ctx context.Context, brief reasoning.Brief, tools po
 		}
 		uses := toolUses(resp.Content)
 		if len(uses) == 0 {
+			if err := screenReply(textOf(resp.Content)); err != nil {
+				return reply, err // the refused text is dropped; the tokens still count
+			}
 			reply.Text = textOf(resp.Content)
 			return reply, nil
 		}

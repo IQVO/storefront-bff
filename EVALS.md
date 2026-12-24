@@ -56,3 +56,10 @@ Guides do not decide whether an agent can build the feature here (the repo's own
 linters carry most of that). The measurable value so far is (a) preventing the rare destructive shortcut and (b) fleet
 conventions that live OUTSIDE the code (catalogues, maps), which only guides can supply. Round 3 should test (b) with
 pre-registered gates and at least 3 runs per cell.
+
+## Not covered here: the shopping assistant's model evals
+
+This file measures coding agents changing the repo. The evaluation of the **product's** model (the shopping
+assistant of ADR 0010) is separate: the deterministic prompt-injection suite in PR CI (`evals-tests`), the nightly
+real-model run (`model-evals.yml`, pass@k / pass^k) and the LLM-as-judge rubric with human labels live in `evals/`.
+See `docs/docs/development/evaluation.md` and ADR 0012.

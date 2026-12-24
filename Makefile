@@ -21,20 +21,19 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...,./internal/adapters/inbound/...,./internal/adapters/outbound/rest/...,./internal/config/...
 COVERAGE_THRESHOLD := 90
 
-# The fast mutation subset — kept in sync with the `mutation-fast` CI job.
+# The mutation gate on every pull request: the `mutation-fast` CI job runs
+# `make mutation`, so this list is the single source of truth. Every domain
+# package is in it: assistant (the stateful basket, token budget, rate bucket
+# and tool envelope, ADR 0010/0011) and composition (the BFF's pure rules).
 # Thresholds/workers/timeout live in .gremlins.yaml so both use identical
-# settings. Pick your richest, most behaviourally-dense aggregate here —
-# not necessarily the biggest package, the one with the most branching
-# domain logic (see HARNESS.md's mutation-testing section).
-MUTATION_FAST_PKG  := ./internal/domain/composition
-# The shopping assistant's pure rules (ADR 0010) are gated the same way.
-MUTATION_FAST_PKG2 := ./internal/domain/assistant
+# settings; measurements per package are in MUTATION.md.
+MUTATION_FAST_PKGS := ./internal/domain/assistant ./internal/domain/composition
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build vet fmt fmt-check lint test coverage integration bdd arch-test mutation mutation-full vuln check check-all
+.PHONY: help build vet fmt fmt-check lint test coverage integration bdd evals model-evals arch-test mutation mutation-full vuln check check-all
 
 help:
 	@echo "storefront-bff — local quality gate (targets mirror .github/workflows/ci.yml)"
@@ -50,10 +49,14 @@ help:
 	@echo "  integration    go test -tags=integration ./... -race -count=1"
 	@echo "                 (testcontainers boots its own Postgres/Kafka; needs only Docker; not in check)"
 	@echo "  bdd            go test ./... -run TestFeatures — godog scenarios in features/"
+	@echo "  evals          Deterministic assistant evals (prompt injection, corpus, graders, dry run) — CI evals-tests"
+	@echo "  model-evals    Nightly real-model evaluation (needs ANTHROPIC_API_KEY; costs tokens; never in PR CI)"
 	@echo "  arch-test      go test ./internal/architecture/... -v — hexagonal fitness"
-	@echo "  mutation       gremlins on $(MUTATION_FAST_PKG) — the fast blocking subset"
+	@echo "  mutation       gremlins on each of $(MUTATION_FAST_PKGS) — the blocking PR gate"
 	@echo "  mutation-full  gremlins on $(MUTATION_FULL_PKG) — the exhaustive scheduled run"
 	@echo "  vuln           govulncheck ./... — supply-chain / stdlib CVE sensor"
+	@echo "  prop           property tests (rapid) at 1000 checks per property"
+	@echo "  fuzz-smoke     every Fuzz* target for $(FUZZTIME) each (CI prop-fuzz job; not in check)"
 	@echo ""
 	@echo "  check          FAST pre-commit bundle: fmt-check vet build lint test"
 	@echo "  check-all      check + coverage arch-test bdd — run this before pushing"
@@ -114,6 +117,20 @@ integration:
 bdd:
 	$(GO) test ./... -run TestFeatures -v
 
+# The deterministic assistant evaluation suites (ADR 0012), as the CI
+# `evals-tests` job runs them: no network, no model.
+evals:
+	$(GO) vet -tags modeleval ./evals/...
+	$(GO) test ./evals/... -race -count=1 -v
+
+# The nightly real-model evaluation (ADR 0012, .github/workflows/model-evals.yml).
+# Calls the REAL Anthropic Messages API: needs ANTHROPIC_API_KEY (the test fails
+# without it, it never skips) and costs money (docs/docs/development/evaluation.md).
+# Never part of check/check-all or any PR job. MODEL_EVALS_OUT (default
+# evals/out) receives report.json and report.md.
+model-evals:
+	cd evals && $(GO) test -tags modeleval -run '^TestModelEval$$' -count=1 -parallel 4 -timeout 28m -v .
+
 arch-test:
 	$(GO) test ./internal/architecture/... -v
 
@@ -124,8 +141,10 @@ mutation:
 		echo "  go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)"; \
 		exit 1; \
 	fi
-	$(GREMLINS) unleash $(MUTATION_FAST_PKG)
-	$(GREMLINS) unleash $(MUTATION_FAST_PKG2)
+	@for p in $(MUTATION_FAST_PKGS); do \
+		echo "gremlins unleash $$p"; \
+		$(GREMLINS) unleash "$$p" || exit 1; \
+	done
 
 mutation-full:
 	@if ! command -v $(GREMLINS) >/dev/null 2>&1; then \
@@ -146,6 +165,17 @@ vuln:
 	$(GOVULNCHECK) ./...
 
 # The fast self-correction loop: run this after every change, before committing.
+# --- property-based and fuzz tests (harness-template v4, fleet rule property-and-fuzz-testing) ---------
+# Property tests use pgregory.net/rapid (`rapid.Check`, `rapid.T.Repeat`); fuzz tests are native Go `Fuzz*`.
+# Both already run under `make test` (rapid at its default 100 checks, fuzz targets on their committed seed
+# corpus), so these two targets only turn the volume up.
+FUZZTIME ?= 10s
+prop: ## property tests at 1000 checks per property (only the packages that import rapid)
+	GO=$(GO) ./scripts/prop.sh 1000
+
+fuzz-smoke: ## every Fuzz* target for $(FUZZTIME) each (the CI prop-fuzz job and the nightly run this)
+	GO=$(GO) ./scripts/fuzz-smoke.sh $(FUZZTIME)
+
 check: fmt-check vet build lint test
 
 # The fuller gate a human runs before pushing. Still excludes `integration`

@@ -54,6 +54,13 @@ type Reply struct {
 // the fallback breaker_open.
 var ErrBreakerOpen = errors.New("reasoning: the model API's circuit breaker is open")
 
+// ErrReplyRefused is wrapped by an error when a model's reply may not reach
+// the shopper (docs/adr/0012): it echoes the standing prompt or an
+// instruction planted in tool data, or it claims a cart change or a purchase
+// the assistant cannot make. Like any model failure, the use case answers
+// with the deterministic responder instead.
+var ErrReplyRefused = errors.New("reasoning: the model's reply was refused")
+
 // ToolCall is one audited call: the tool and "ok" or why it failed. The
 // arguments are not kept: they can carry what the shopper typed.
 type ToolCall struct {
