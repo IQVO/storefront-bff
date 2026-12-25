@@ -9,7 +9,7 @@ description: "Metrics, traces, logs, exporter variables and the dashboards and a
 # Observability
 
 `cmd/api` follows the fleet observability standard
-([ADR 0003](/docs/adr/0003-fleet-observability-standard)): JSON logs on stdout
+([ADR 0003](/docs/adr/0003-fleet-observability-standard), [ADR 0013](/docs/adr/0013-fleet-observability-standard-v2)): JSON logs on stdout
 correlated with traces, OTLP/gRPC traces and metrics to a Collector. The
 instruments are the ones the libraries register, plus the shopping assistant's
 own ([ADR 0010](/docs/adr/0010-conversational-shopping-assistant), [ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)): its turn, rate-limit and feedback counters,
@@ -17,7 +17,7 @@ its daily token budget gauges and the OTel GenAI client metrics of the model
 adapter. There are no other business counters and no queue gauges (there is
 nothing to queue). Source: `cmd/api/telemetry.go`,
 `internal/adapters/outbound/telemetry/telemetry.go`,
-`internal/adapters/inbound/http/server.go`,
+`internal/adapters/httpobs/observability.go`,
 `internal/application/usecases/assistant*.go`,
 `internal/adapters/outbound/llm/anthropic/telemetry.go`.
 
@@ -44,7 +44,8 @@ not rendered and the binary uses its own defaults above.
 
 | Instrument | Type | Unit | Attributes | Source |
 | --- | --- | --- | --- | --- |
-| `http.server.request.duration` | histogram (float64; buckets 5 ms … 10 s) | `s` | `http.method`, `http.scheme`, `http.route` (chi route pattern, absent for unmatched routes) | `otelchimetric.NewServerRequestDuration` in `server.go` |
+| `http.server.request.duration` | histogram (float64; buckets 5 ms … 10 s) | `s` | `http.method`, `http.scheme`, `http.route` (chi route pattern, absent for unmatched routes) | `otelchimetric.NewServerRequestDuration` in `httpobs/observability.go` |
+| `http.server.active_requests` | up-down counter | `{request}` | HTTP method and scheme | `otelchimetric.NewServerActiveRequests`, same file |
 | Go runtime metrics | gauges and counters | per instrument | none | `go.opentelemetry.io/contrib/instrumentation/runtime` (`runtime.Start`): goroutines, heap, GC |
 | `storefront_bff.assistant.turns` | counter (int64) | none | `source` (`model`, `deterministic`), `outcome` (`ok`, `fallback`, `error`), `reason` (`none`, `model_failed`, `timeout`, `breaker_open`, `budget_exhausted`, `deterministic_configured`) | `usecases/assistant.go` |
 | `storefront_bff.assistant.tokens_spent_today` | observable gauge (int64) | `{token}` | none | model tokens (input + output) this pod spent on the current UTC day; resets at 00:00 UTC (`usecases/assistant_budget.go`) |
@@ -69,7 +70,9 @@ dependency is slow.
 | Span | Created by | Name | Notes |
 | --- | --- | --- | --- |
 | Server | `otelchi.Middleware(serviceName, WithChiRoutes(r))` | route pattern (`/carts/{id}/lines`) | one per request, the access-log record carries its ids |
-| Client | `otelhttp.NewTransport` in `internal/adapters/outbound/rest/client.go` | HTTP client span per upstream call | child of the server span; carries `traceparent` to the upstream so one trace crosses the BFF hop |
+| Client | `otelhttp` in `internal/adapters/outbound/rest/redact.go` | HTTP client span per upstream call | child of the server span; carries `traceparent` upstream; the query string (login e-mail, search text) is kept off the span |
+| MCP tool | `inbound/mcp/tracing.go` | `mcp.tool <name>` | one per `tools/call`, in error when refused or failed, without the error text; an unknown name is `unknown` |
+| A2A skill | `inbound/a2a/skills.go` | `a2a.skill <id>` | one per skill run, in error on a problem answer; an unknown id is `unknown` |
 | Assistant turn | `usecases/assistant.go` | `assistant.turn` | one per `POST /assistant/turns`: `gen_ai.request.model`, `warehouse.goal.id` (the turn id), `warehouse.goal.tool_calls`, `storefront.assistant.outcome`, `storefront.assistant.reason` |
 | Assistant tool call | `usecases/assistant_invoker.go` | `execute_tool` | one per tool call the model asks for: `gen_ai.tool.name`, `warehouse.authority`; a refused call (not offered, budget spent, repeated) ends in error with the refusal. A name outside the catalogue is untrusted model text: it is recorded without control characters and cut to 64 runes ([ADR 0012](/docs/adr/0012-assistant-evaluation-suites)) |
 
@@ -86,7 +89,7 @@ wrapped so a record written with a span context carries `trace_id` and
 
 | Message | Level | Fields | When |
 | --- | --- | --- | --- |
-| `http request` | INFO (2xx/3xx), WARN (4xx), ERROR (5xx) | `method`, `route`, `status`, `duration_ms`, `bytes`, `request_id` (+ `trace_id`, `span_id`) | once per request except `/healthz` and `/readyz`; `route` is the pattern, never the raw path (ids) |
+| `http request` | INFO (2xx/3xx), WARN (4xx), ERROR (5xx) | `method`, `route`, `status`, `duration_ms`, `bytes`, `request_id` (+ `trace_id`, `span_id`) | once per request except `/healthz` and `/readyz` (which also leave no span or metric); `route` is the pattern, never the raw path (ids) |
 | `storefront-bff listening` | INFO | `addr` | listener bound |
 | `telemetry configured` | INFO | `service_name`, `otlp_endpoint` | after OTel setup |
 | `assistant feedback` | INFO | `turn_id`, `rating`, `reason` (+ `trace_id`, `span_id`) | one per accepted `POST /assistant/feedback` ([ADR 0011](/docs/adr/0011-assistant-rate-limits-and-shopper-feedback)); joins the turn's own log line on `turn_id` in Loki. Never any free text: the body has no such field (`TestLogHygiene_FeedbackLogsOnlyBoundedValues`) |

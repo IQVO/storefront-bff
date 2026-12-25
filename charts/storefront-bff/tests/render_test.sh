@@ -299,6 +299,9 @@ done < <(awk '/^          env:/ {e=1; next} /^          livenessProbe:/ {e=0} e 
 [[ "$(env_value "$mcp_deployment" SHOPPING_CART_URL)" == "http://shopping-cart.example.invalid" ]] || fail "the mcp Deployment must compose the same upstreams as the api"
 [[ "$(env_value "$mcp_deployment" BUDGET_COMMAND_MS)" == "6000" ]] || fail "the budgets must reach the mcp Deployment"
 [[ "$(env_value "$mcp_deployment" OTEL_SERVICE_NAME)" == "storefront-bff-mcp" ]] || fail "the mcp telemetry service name must be <otel.serviceName>-mcp"
+for var in OTEL_EXPORTER_OTLP_ENDPOINT SERVICE_VERSION ENVIRONMENT; do
+  [[ -n "$(env_value "$mcp_deployment" "$var")" ]] || fail "the mcp Deployment must render $var"
+done
 if grep -qE 'name: (PORT|COOKIE_SECURE|DATABASE_URL|KAFKA_BROKERS)$' <<<"$mcp_deployment"; then fail "the mcp Deployment must carry no cookie, port, database or broker variable"; fi
 for want in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'path: /healthz' 'path: /readyz' 'containerPort: 8090'; do
   grep -q -- "$want" <<<"$mcp_deployment" || fail "the mcp Deployment lacks '$want'"
@@ -359,6 +362,9 @@ done < <(awk '/^          env:/ {e=1; next} /^          livenessProbe:/ {e=0} e 
 [[ "$(env_value "$a2a_deployment" SHOPPING_CART_URL)" == "http://shopping-cart.example.invalid" ]] || fail "the a2a Deployment must compose the same upstreams as the api"
 [[ "$(env_value "$a2a_deployment" BUDGET_COMMAND_MS)" == "6000" ]] || fail "the budgets must reach the a2a Deployment"
 [[ "$(env_value "$a2a_deployment" OTEL_SERVICE_NAME)" == "storefront-bff-a2a" ]] || fail "the a2a telemetry service name must be <otel.serviceName>-a2a"
+for var in OTEL_EXPORTER_OTLP_ENDPOINT SERVICE_VERSION ENVIRONMENT; do
+  [[ -n "$(env_value "$a2a_deployment" "$var")" ]] || fail "the a2a Deployment must render $var"
+done
 if grep -qE 'name: (PORT|COOKIE_SECURE|DATABASE_URL|MIGRATIONS_DATABASE_URL|KAFKA_BROKERS|MCP_ADDR)$' <<<"$a2a_deployment"; then fail "the a2a Deployment must carry no cookie, port, database, broker or mcp variable"; fi
 if grep -qE 'name: [A-Z0-9_]*_A2A_URL$' <<<"$a2a_deployment"; then fail "the a2a Deployment must name no peer agent: it calls no sibling agent"; fi
 for want in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' 'path: /healthz' 'path: /readyz' 'containerPort: 8093'; do
