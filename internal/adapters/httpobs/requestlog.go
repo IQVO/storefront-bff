@@ -1,8 +1,8 @@
-// Package requestlog is the access-log middleware of the storefront edge's chi
-// router. It lives in its own package, not in the REST adapter, so the
+// Package httpobs is the one HTTP observability chain of the storefront edge's chi
+// routers. It lives in its own package, not in the REST adapter, so the
 // composition root wires the one request-logging shape every inbound router of
 // this service must share.
-package requestlog
+package httpobs
 
 import (
 	"log/slog"
@@ -16,10 +16,6 @@ import (
 // unmatchedRoute names the route of a request no pattern matched, so the log
 // never carries a raw, attacker-chosen path.
 const unmatchedRoute = "unmatched"
-
-// quietPaths are probe endpoints hit every few seconds; logging them would
-// drown the access log.
-var quietPaths = map[string]bool{"/healthz": true, "/readyz": true}
 
 // RequestLogger returns chi middleware that logs one line per request with the
 // method, the matched route pattern (never the raw path: it holds ids), the
@@ -36,7 +32,7 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if quietPaths[r.URL.Path] {
+			if isProbe(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
