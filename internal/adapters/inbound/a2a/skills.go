@@ -49,9 +49,10 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 	if prob != nil {
 		return reply(ec, envelope{Problem: prob}, prob.summary())
 	}
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	name := spanSkill(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+name)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
+	span.SetAttributes(attribute.String("a2a.skill", name))
 
 	dto, prob := run(ctx, deps, req)
 	if prob != nil {
@@ -59,6 +60,15 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 		return reply(ec, envelope{Skill: req.Skill, Problem: prob}, prob.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: &dto}, dto.summary)
+}
+
+// spanSkill bounds the skill id used on spans: it is client-chosen text.
+func spanSkill(id string) string {
+	switch id {
+	case skillFindProducts, skillPrepareCheckout:
+		return id
+	}
+	return "unknown"
 }
 
 // run dispatches one validated request to its skill.

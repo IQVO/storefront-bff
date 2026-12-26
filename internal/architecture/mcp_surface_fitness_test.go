@@ -371,7 +371,7 @@ import (
 	"github.com/IQVO/storefront-bff/internal/adapters/outbound/rest"
 	"github.com/IQVO/storefront-bff/cmd/api"
 	"github.com/IQVO/storefront-bff/internal/application/usecases"
-	"github.com/IQVO/storefront-bff/internal/adapters/inbound/requestlog"
+	"github.com/IQVO/storefront-bff/internal/adapters/httpobs"
 )`
 	got := forbiddenImportFindings(importsOf(t, "src.go", src), mcpAdapterForbiddenImports)
 	if len(got) != 3 {

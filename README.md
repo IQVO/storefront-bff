@@ -59,7 +59,7 @@ internal/
   adapters/
     inbound/http/            routes, DTOs, RFC 9457 problem+json errors, the cookie
     inbound/mcp/             the MCP tools (L1/L2/L3), the golden tool registry
-    inbound/requestlog/      the body-free request log
+    httpobs/                 the HTTP observability chain and body-free request log
     outbound/rest/           the six upstream REST clients (trace-context propagating)
     outbound/telemetry/      OpenTelemetry wiring
   config/                    env parsing and validation (a bad value refuses the boot)

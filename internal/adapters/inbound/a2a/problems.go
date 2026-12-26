@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/IQVO/storefront-bff/internal/application/errdesc"
+
 	"github.com/IQVO/storefront-bff/internal/application/usecases"
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
 )
@@ -64,7 +66,7 @@ func problemFromError(ctx context.Context, err error) *problem {
 	case errors.Is(err, context.Canceled):
 		return newProblem(statusClientClosed, "client-closed-request", "Client closed the request", "")
 	default:
-		slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", errdesc.Log(err))
 		return newProblem(http.StatusInternalServerError, "internal-error", "Internal server error",
 			"the skill failed; see server logs (trace id in the response metadata)")
 	}

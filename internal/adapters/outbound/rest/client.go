@@ -12,8 +12,6 @@ import (
 	"net/url"
 	"time"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
 )
 
@@ -39,14 +37,14 @@ func New(bases map[composition.Service]string) (*Client, error) {
 		}
 		parsed[s] = u
 	}
-	// otelhttp wraps the transport so every upstream call starts a client
+	// tracedTransport (otelhttp minus the query string) wraps the transport so every upstream call starts a client
 	// span parented to the incoming request's server span and carries its
 	// traceparent header: the storefront services' consumers then see one
 	// trace across the BFF hop. It never reads or logs bodies. Underneath it,
 	// a per-host circuit breaker makes a failing upstream fail fast instead of
 	// consuming every route's time budget; a fast-fail is still a traced span.
 	hc := &http.Client{
-		Transport: otelhttp.NewTransport(&breakerTransport{
+		Transport: tracedTransport(&breakerTransport{
 			inner: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
 				MaxIdleConnsPerHost:   32,
