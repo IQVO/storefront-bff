@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/IQVO/storefront-bff/internal/application/errdesc"
+
 	"github.com/IQVO/storefront-bff/internal/application/usecases"
 	"github.com/IQVO/storefront-bff/internal/domain/composition"
 )
@@ -39,6 +41,6 @@ func mapError(ctx context.Context, err error) error {
 	case errors.Is(err, context.Canceled):
 		return toolError("client-closed-request", "the request was cancelled")
 	}
-	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", errdesc.Log(err))
 	return toolError("internal-error", "an unexpected internal error occurred")
 }

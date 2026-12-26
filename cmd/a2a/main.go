@@ -41,6 +41,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IQVO/storefront-bff/internal/application/errdesc"
+
 	inbounda2a "github.com/IQVO/storefront-bff/internal/adapters/inbound/a2a"
 	"github.com/IQVO/storefront-bff/internal/adapters/outbound/rest"
 	"github.com/IQVO/storefront-bff/internal/adapters/outbound/telemetry"
@@ -57,7 +59,7 @@ func main() {
 	err := run(ctx, os.Getenv, log, nil)
 	stop()
 	if err != nil {
-		log.Error("storefront-bff a2a stopped", "error", err.Error())
+		log.Error("storefront-bff a2a stopped", "error", errdesc.Log(err))
 		os.Exit(1)
 	}
 }
