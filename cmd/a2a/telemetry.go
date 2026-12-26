@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/IQVO/storefront-bff/internal/application/errdesc"
+
 	"github.com/IQVO/storefront-bff/internal/adapters/outbound/telemetry"
 )
 
@@ -61,7 +63,7 @@ func startTelemetry(logger *slog.Logger, cfg telemetryEnv) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := flush(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on exit", "error", err)
+			logger.Warn("telemetry flush failed on exit", "error", errdesc.Log(err))
 		}
 	}, nil
 }
